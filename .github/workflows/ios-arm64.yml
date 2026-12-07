@@ -73,6 +73,16 @@ jobs:
           s = p.read_text()
           license_end = s.index('#include')
           p.write_text(s[:license_end] + '#include "CocosExplorer.h"\nvoid CocosExplorer::open() {}\nvoid CocosExplorer::openForever() {}\nvoid CocosExplorer::close() {}\n')
+          p = Path('Source/LevelDebugLayer.cpp')
+          s = p.read_text()
+          s = re.sub(r'(?m)^#include "ImGui/[^"]+"\n', '', s)
+          s = '#include "axmol.h"\n' + s
+          s = s.replace('USING_NS_AX_EXT;', '')
+          s = re.sub(r'ImGuiPresenter::getInstance\(\)->(?:addRenderLoop|removeRenderLoop)\([^;]*;', '', s)
+          start = s.index('void LevelDebugLayer::onDrawImgui()')
+          end = s.index('void LevelDebugLayer::onKeyPressed', start)
+          s = s[:start] + 'void LevelDebugLayer::onDrawImgui() {}\n\n' + s[end:]
+          p.write_text(s)
           for p in Path('Source').rglob('*.cpp'):
               if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
                   print('Remaining ImGui include:', p)
