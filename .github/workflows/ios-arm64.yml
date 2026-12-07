@@ -54,37 +54,7 @@ jobs:
           import re
           p = Path('Source/external/constants.h')
           s = p.read_text()
-          s, n = re.subn(r'(?m)^#define SHOW_IMGUI\s+true\s* . -B build-ios -G Xcode \
-            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos \
-            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
-            -DCMAKE_XCODE_ATTRIBUTE_ENABLE_BITCODE=NO \
-            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO \
-            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_REQUIRED=NO \
-            -DCMAKE_POLICY_VERSION_MINIMUM=3.5
-      - name: Compile
-        run: |
-          set -euo pipefail
-          cmake --build build-ios --config Release --target OpenGD -- CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
-      - name: Verify executable and package development IPA
-        run: |
-          set -euo pipefail
-          APP="$(find build-ios -type d -name OpenGD.app -print -quit)"
-          test -n "$APP"
-          EXEC="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")"
-          lipo -verify_arch arm64 "$APP/$EXEC"
-          xcrun vtool -show-build "$APP/$EXEC" | tee platform.txt
-          grep -Eq 'platform[[:space:]]+IOS([[:space:]]|$)' platform.txt
-          mkdir -p staging/Payload
-          ditto "$APP" staging/Payload/OpenGD.app
-          (cd staging && zip -qry -y "$GITHUB_WORKSPACE/GDPlus-arm64-development-no-game-assets.ipa" Payload)
-          unzip -t GDPlus-arm64-development-no-game-assets.ipa
-      - uses: actions/upload-artifact@v4
-        with:
-          name: GDPlus-arm64-development-no-game-assets
-          path: GDPlus-arm64-development-no-game-assets.ipa
-          if-no-files-found: error
-          retention-days: 7
-, '#define SHOW_IMGUI false', s)
+          s, n = re.subn(r'(?m)^#define SHOW_IMGUI[ \t]+true[ \t]*$', '#define SHOW_IMGUI false', s)
           assert n == 1
           p.write_text(s)
           for name in ('PlayLayer.cpp', 'LevelEditorLayer.cpp'):
