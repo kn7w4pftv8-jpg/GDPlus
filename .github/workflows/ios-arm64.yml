@@ -21,6 +21,12 @@ jobs:
           git -C "$RUNNER_TEMP/axmol" checkout --detach FETCH_HEAD
           git -C "$RUNNER_TEMP/axmol" submodule update --init --recursive
           echo "AX_ROOT=$RUNNER_TEMP/axmol" >> "$GITHUB_ENV"
+      - name: Initialize Axmol build dependencies
+        shell: pwsh
+        run: |
+          Set-Location $env:AX_ROOT
+          ./setup.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Configure native iOS device build
         run: |
           set -euo pipefail
