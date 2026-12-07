@@ -1,0 +1,54 @@
+name: GDPlus iOS ARM64 experimental
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/ios-arm64.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned Axmol engine
+        run: |
+          set -euo pipefail
+          git clone https://github.com/axmolengine/axmol.git "$RUNNER_TEMP/axmol"
+          git -C "$RUNNER_TEMP/axmol" checkout 4380d4b
+          git -C "$RUNNER_TEMP/axmol" submodule update --init --recursive
+          echo "AX_ROOT=$RUNNER_TEMP/axmol" >> "$GITHUB_ENV"
+      - name: Configure native iOS device build
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          cmake -S . -B build-ios -G Xcode \
+            -DCMAKE_TOOLCHAIN_FILE="$AX_ROOT/cmake/ios.toolchain.cmake" \
+            -DPLATFORM=OS64 -DDEPLOYMENT_TARGET=15.0 \
+            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO \
+            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_REQUIRED=NO \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+      - name: Compile
+        run: |
+          set -euo pipefail
+          cmake --build build-ios --config Release --target OpenGD -- CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+      - name: Verify executable and package development IPA
+        run: |
+          set -euo pipefail
+          APP="$(find build-ios -type d -name OpenGD.app -print -quit)"
+          test -n "$APP"
+          EXEC="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")"
+          lipo -verify_arch arm64 "$APP/$EXEC"
+          xcrun vtool -show-build "$APP/$EXEC" | tee platform.txt
+          grep -Eq 'platform[[:space:]]+IOS([[:space:]]|$)' platform.txt
+          mkdir -p staging/Payload
+          ditto "$APP" staging/Payload/OpenGD.app
+          (cd staging && zip -qry -y "$GITHUB_WORKSPACE/GDPlus-arm64-development-no-game-assets.ipa" Payload)
+          unzip -t GDPlus-arm64-development-no-game-assets.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GDPlus-arm64-development-no-game-assets
+          path: GDPlus-arm64-development-no-game-assets.ipa
+          if-no-files-found: error
+          retention-days: 7
