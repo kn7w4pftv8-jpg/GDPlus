@@ -36,8 +36,9 @@ jobs:
           p.write_text(s)
           PY
           cmake -S . -B build-ios -G Xcode \
-            -DCMAKE_TOOLCHAIN_FILE="$AX_ROOT/cmake/ios.toolchain.cmake" \
-            -DPLATFORM=OS64 -DDEPLOYMENT_TARGET=15.0 -DENABLE_BITCODE=OFF \
+            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+            -DCMAKE_XCODE_ATTRIBUTE_ENABLE_BITCODE=NO \
             -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO \
             -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_REQUIRED=NO \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5
