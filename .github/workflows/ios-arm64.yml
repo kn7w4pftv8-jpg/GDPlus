@@ -4,6 +4,9 @@ on:
   push:
     paths:
       - '.github/workflows/ios-arm64.yml'
+      - 'proj.ios_mac/**'
+      - 'Source/**'
+      - 'CMakeLists.txt'
 permissions:
   contents: read
 jobs:
