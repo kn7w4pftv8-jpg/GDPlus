@@ -17,7 +17,7 @@ jobs:
           set -euo pipefail
           git init "$RUNNER_TEMP/axmol"
           git -C "$RUNNER_TEMP/axmol" remote add origin https://github.com/axmolengine/axmol.git
-          git -C "$RUNNER_TEMP/axmol" fetch --depth=1 origin 4380d4b4d5981db03c00c82ff5805f9abba48992
+          git -C "$RUNNER_TEMP/axmol" fetch --depth=1 origin c713888fe36ab1ab0a72ae36b40d20defea9b7bf
           git -C "$RUNNER_TEMP/axmol" checkout --detach FETCH_HEAD
           git -C "$RUNNER_TEMP/axmol" submodule update --init --recursive
           echo "AX_ROOT=$RUNNER_TEMP/axmol" >> "$GITHUB_ENV"
@@ -25,9 +25,19 @@ jobs:
         run: |
           set -euo pipefail
           xcodebuild -version
+          # Axmol 2.5 retains the GLView API used by GDPlus.
+          # Its engine source directory is core; the desktop-only app-props helper is unnecessary on iOS.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('CMakeLists.txt')
+          s = p.read_text()
+          s = s.replace('add_subdirectory(${_AX_ROOT}/axmol ${ENGINE_BINARY_PATH}/axmol/axmol)', 'add_subdirectory(${_AX_ROOT}/core ${ENGINE_BINARY_PATH}/axmol/core)')
+          s = s.replace('ax_setup_app_props(${APP_NAME})', 'if(COMMAND ax_setup_app_props)\n    ax_setup_app_props(${APP_NAME})\nendif()')
+          p.write_text(s)
+          PY
           cmake -S . -B build-ios -G Xcode \
             -DCMAKE_TOOLCHAIN_FILE="$AX_ROOT/cmake/ios.toolchain.cmake" \
-            -DPLATFORM=OS64 -DDEPLOYMENT_TARGET=15.0 \
+            -DPLATFORM=OS64 -DDEPLOYMENT_TARGET=15.0 -DENABLE_BITCODE=OFF \
             -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO \
             -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_REQUIRED=NO \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5
