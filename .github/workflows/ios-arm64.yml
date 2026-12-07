@@ -15,8 +15,10 @@ jobs:
       - name: Fetch pinned Axmol engine
         run: |
           set -euo pipefail
-          git clone https://github.com/axmolengine/axmol.git "$RUNNER_TEMP/axmol"
-          git -C "$RUNNER_TEMP/axmol" checkout 4380d4b
+          git init "$RUNNER_TEMP/axmol"
+          git -C "$RUNNER_TEMP/axmol" remote add origin https://github.com/axmolengine/axmol.git
+          git -C "$RUNNER_TEMP/axmol" fetch --depth=1 origin 4380d4b4d5981db03c00c82ff5805f9abba48992
+          git -C "$RUNNER_TEMP/axmol" checkout --detach FETCH_HEAD
           git -C "$RUNNER_TEMP/axmol" submodule update --init --recursive
           echo "AX_ROOT=$RUNNER_TEMP/axmol" >> "$GITHUB_ENV"
       - name: Configure native iOS device build
