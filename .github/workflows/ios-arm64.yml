@@ -99,6 +99,117 @@ jobs:
           s = s.replace('_followedNode->getPosition() / 2', '_followedNode->getPosition()')
           assert 'glBlendFunc(' not in s and 'glLineWidth(' not in s
           p.write_text(s)
+          # Accept the user's original 1.0 resource layout without requiring 2.1 sheets.
+          p = Path('Source/ResourcesLoadingLayer.cpp')
+          s = p.read_text()
+          anchor = '    //some random files to check if theres already a path added'
+          needle = '\t//some random files to check if theres already a path added'
+          assert needle in s
+          s = s.replace(needle, '''    if (_fu->isFileExist("GJ_LaunchSheet-hd.plist") &&
+                  _fu->isFileExist("GJ_GameSheet-hd.plist") &&
+                  _fu->isFileExist("game_bg_01_001-hd.png") &&
+                  !_fu->isFileExist("GJ_GameSheet03-uhd.png"))
+              {
+                  GameManager::getInstance()->_mediumQuality = true;
+                  Director::getInstance()->setContentScaleFactor(2.0f);
+                  loadLoadingLayer();
+                  return true;
+              }
+
+          '''.rstrip() + '\n' + needle, 1)
+          s = s.replace('\thandleLinux();\n#endif\n\treturn true;', '\thandleLinux();\n#endif\n#if (AX_TARGET_PLATFORM == AX_PLATFORM_IOS)\n    auto warning = Label::createWithSystemFont("Geometry Dash resources missing", "Arial", 18);\n    warning->setPosition(_posMiddle);\n    addChild(warning);\n#endif\n\treturn true;', 1)
+          p.write_text(s)
+          p = Path('Source/LoadingLayer.cpp')
+          s = p.read_text().replace('#include "LoadingLayer.h"', '#include "LoadingLayer.h"\n#include <platform/FileUtils.h>')
+          needle = 'void LoadingLayer::loadAssets() {'
+          assert needle in s
+          s = s.replace(needle, needle + '''
+              if (!FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png") &&
+                  FileUtils::getInstance()->isFileExist("GJ_GameSheet-hd.plist"))
+              {
+                  _sprFrameCache->addSpriteFramesWithFile("GJ_GameSheet-hd.plist");
+                  _sprFrameCache->addSpriteFramesWithFile("CCControlColourPickerSpriteSheet-hd.plist");
+                  Director::getInstance()->replaceScene(MenuLayer::scene());
+                  return;
+              }
+          ''', 1)
+          p.write_text(s)
+          # Old artwork has no profile/daily reward/social icons: use a separate legacy menu.
+          p = Path('Source/MenuLayer.cpp')
+          s = p.read_text().replace('#include "MenuLayer.h"', '#include "MenuLayer.h"\n#include <platform/FileUtils.h>\n#include <2d/SpriteFrameCache.h>')
+          needle = '\tif (!Layer::init()) return false;'
+          assert needle in s
+          s = s.replace(needle, needle + '''
+              if (!FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png") &&
+                  FileUtils::getInstance()->isFileExist("GJ_GameSheet-hd.plist"))
+              {
+                  const auto size = Director::getInstance()->getWinSize();
+                  auto bg = Sprite::create("game_bg_01_001-hd.png");
+                  if (bg)
+                  {
+                      bg->setPosition(size / 2);
+                      bg->setScaleX(size.width / bg->getContentSize().width);
+                      bg->setScaleY(size.height / bg->getContentSize().height);
+                      bg->setColor(Color3B(0, 102, 255));
+                      addChild(bg, -1);
+                  }
+                  auto logo = Sprite::createWithSpriteFrameName("GJ_logo_001.png");
+                  if (logo)
+                  {
+                      logo->setPosition(Vec2(size.width / 2, size.height - 50));
+                      addChild(logo);
+                  }
+                  auto play = MenuItemSpriteExtra::create("GJ_playBtn_001.png", [](Node*) {
+                      Director::getInstance()->pushScene(TransitionFade::create(0.4f, LevelSelectLayer::scene(0)));
+                  });
+                  if (play)
+                  {
+                      auto menu = Menu::create(play, nullptr);
+                      menu->setPosition(size / 2);
+                      addChild(menu);
+                  }
+                  if (music)
+                  {
+                      AudioEngine::play2d("menuLoop.mp3", true, 0.2f);
+                      music = false;
+                  }
+                  return true;
+              }
+          ''', 1)
+          p.write_text(s)
+          p = Path('Source/GroundLayer.cpp')
+          s = p.read_text()
+          needle = 'this->_sprite = Sprite::create(GameToolbox::getTextureString(name));'
+          assert s.count(needle) == 2
+          pos = s.rindex(needle)
+          s = s[:pos] + s[pos:].replace(needle, 'this->_sprite = Sprite::create(GameToolbox::getTextureString(name2));\n        if (!this->_sprite) this->_sprite = Sprite::create(GameToolbox::getTextureString("groundSquare_001.png"));', 1)
+          p.write_text(s)
+          p = Path('Source/LevelSelectLayer.cpp')
+          s = p.read_text().replace('#include "LevelSelectLayer.h"', '#include "LevelSelectLayer.h"\n#include <platform/FileUtils.h>')
+          needle = '\t\tauto level = GJGameLevel::createWithMinimumData(name, creator, id);'
+          assert needle in s
+          s = s.replace(needle, '        if (id > 7 && !FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png")) break;\n' + needle, 1)
+          p.write_text(s)
+          p = Path('Source/LevelPage.cpp')
+          s = p.read_text().replace('#include "LevelPage.h"', '#include "LevelPage.h"\n#include <platform/FileUtils.h>')
+          s = s.replace('340 / (level->_normalPercent / 100.f)', '340 * (level->_normalPercent / 100.f)', 1)
+          s = s.replace('340 / (level->_normalPercent / 100.f)', '340 * (level->_practicePercent / 100.f)', 1)
+          # The current gameplay engine still needs newer atlas/mode compatibility.
+          needle = '\tif (LevelPage::replacingScene)\n\t\treturn;\n\n\tax::Scene* scene = PlayLayer::scene(_level);'
+          assert needle in s
+          s = s.replace(needle, '''    if (LevelPage::replacingScene)
+                  return;
+              if (!ax::FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png"))
+              {
+                  auto note = ax::Label::createWithSystemFont("Original resources loaded. Gameplay port in progress.", "Arial", 13);
+                  note->setPosition(ax::Director::getInstance()->getWinSize() / 2);
+                  addChild(note, 100);
+                  return;
+              }
+              ax::Scene* scene = PlayLayer::scene(_level);''', 1)
+          # Do not expose the unported editor in legacy mode.
+          s = s.replace('levelMenu->addChild(button);', 'if (ax::FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png")) levelMenu->addChild(button);', 1)
+          p.write_text(s)
           for p in Path('Source').rglob('*.cpp'):
               if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
                   print('Remaining ImGui include:', p)
