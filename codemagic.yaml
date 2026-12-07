@@ -1,0 +1,109 @@
+workflows:
+  gdplus-ios:
+    name: GDPlus native iOS ARM64 (unsigned, experimental)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: 26.2
+      vars:
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+    scripts:
+      - name: Fetch engine and initialize dependencies
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          if ! command -v cmake >/dev/null; then brew install cmake; fi
+          if ! command -v pwsh >/dev/null; then brew install --cask powershell; fi
+          AX_ROOT="$(mktemp -d)/axmol"
+          git init "$AX_ROOT"
+          git -C "$AX_ROOT" remote add origin https://github.com/axmolengine/axmol.git
+          git -C "$AX_ROOT" fetch --depth=1 origin c713888fe36ab1ab0a72ae36b40d20defea9b7bf
+          git -C "$AX_ROOT" checkout --detach FETCH_HEAD
+          git -C "$AX_ROOT" submodule update --init --recursive
+          export AX_ROOT
+          echo "AX_ROOT=$AX_ROOT" >> "$CM_ENV"
+          cd "$AX_ROOT"
+          pwsh -NoProfile -File ./setup.ps1
+      - name: Configure native iOS device build
+        script: |
+          set -euo pipefail
+          xcodebuild -version
+          # Axmol 2.5 retains the GLView API used by GDPlus.
+          # Its engine source directory is core; the desktop-only app-props helper is unnecessary on iOS.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('CMakeLists.txt')
+          s = p.read_text()
+          s = s.replace('add_subdirectory(${_AX_ROOT}/axmol ${ENGINE_BINARY_PATH}/axmol/axmol)', 'add_subdirectory(${_AX_ROOT}/core ${ENGINE_BINARY_PATH}/axmol/core)')
+          s = s.replace('ax_setup_app_props(${APP_NAME})', 'if(COMMAND ax_setup_app_props)\n    ax_setup_app_props(${APP_NAME})\nendif()')
+          p.write_text(s)
+          # Supply a neutral placeholder only for the missing native launch screen.
+          import struct, zlib
+          def chunk(t, d):
+              return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t+d) & 0xffffffff)
+          img = Path('proj.ios_mac/ios/targets/ios/LaunchScreenBackground.png')
+          if not img.exists():
+              img.write_bytes(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 1, 1, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(bytes([0, 0, 0, 0]))) + chunk(b'IEND', b''))
+          # Axmol 2.5 does not build ImGui on iOS. Disable desktop-only debug UI.
+          import re
+          p = Path('Source/external/constants.h')
+          s = p.read_text()
+          s, n = re.subn(r'(?m)^#define SHOW_IMGUI[ \t]+true[ \t]*$', '#define SHOW_IMGUI false', s)
+          assert n == 1
+          p.write_text(s)
+          for name in ('PlayLayer.cpp', 'LevelEditorLayer.cpp'):
+              p = Path('Source') / name
+              s = re.sub(r'(?m)^#include "ImGui/[^"]+"\n', '', p.read_text())
+              if name == 'PlayLayer.cpp':
+                  start = s.index('void PlayLayer::onDrawImGui()')
+                  end = s.index('void PlayLayer::resetLevel()', start)
+                  s = s[:start] + 'void PlayLayer::onDrawImGui() {}\n\n' + s[end:]
+              s = '#include "axmol.h"\n' + s
+              if name == 'PlayLayer.cpp':
+                  s = s.replace('USING_NS_AX_EXT;', '')
+                  s = s.replace('GLfloat', 'float')
+              p.write_text(s)
+          p = Path('Source/CocosExplorer.cpp')
+          s = p.read_text()
+          license_end = s.index('#include')
+          p.write_text(s[:license_end] + '#include "CocosExplorer.h"\nvoid CocosExplorer::open() {}\nvoid CocosExplorer::openForever() {}\nvoid CocosExplorer::close() {}\n')
+          p = Path('Source/LevelDebugLayer.cpp')
+          s = p.read_text()
+          s = re.sub(r'(?m)^#include "ImGui/[^"]+"\n', '', s)
+          s = '#include "axmol.h"\n' + s
+          s = s.replace('USING_NS_AX_EXT;', '')
+          s = re.sub(r'ImGuiPresenter::getInstance\(\)->(?:addRenderLoop|removeRenderLoop)\([^;]*;', '', s)
+          start = s.index('void LevelDebugLayer::onDrawImgui()')
+          end = s.index('void LevelDebugLayer::onKeyPressed', start)
+          s = s[:start] + 'void LevelDebugLayer::onDrawImgui() {}\n\n' + s[end:]
+          p.write_text(s)
+          for p in Path('Source').rglob('*.cpp'):
+              if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
+                  print('Remaining ImGui include:', p)
+          PY
+          cmake -S . -B build-ios -G Xcode \
+            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+            -DCMAKE_XCODE_ATTRIBUTE_ENABLE_BITCODE=NO \
+            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO \
+            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_REQUIRED=NO \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+      - name: Compile
+        script: |
+          set -euo pipefail
+          cmake --build build-ios --config Release --target OpenGD -- CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+      - name: Verify executable and package development IPA
+        script: |
+          set -euo pipefail
+          APP="$(find build-ios -type d -name OpenGD.app -print -quit)"
+          test -n "$APP"
+          EXEC="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")"
+          lipo -verify_arch arm64 "$APP/$EXEC"
+          xcrun vtool -show-build "$APP/$EXEC" | tee platform.txt
+          grep -Eq 'platform[[:space:]]+IOS([[:space:]]|$)' platform.txt
+          mkdir -p staging/Payload
+          ditto "$APP" staging/Payload/OpenGD.app
+          (cd staging && zip -qry -y "$CM_BUILD_DIR/GDPlus-arm64-development-no-game-assets.ipa" Payload)
+          unzip -t GDPlus-arm64-development-no-game-assets.ipa
+    artifacts:
+      - GDPlus-arm64-development-no-game-assets.ipa
