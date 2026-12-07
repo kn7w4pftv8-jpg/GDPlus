@@ -64,6 +64,10 @@ jobs:
                   start = s.index('void PlayLayer::onDrawImGui()')
                   end = s.index('void PlayLayer::resetLevel()', start)
                   s = s[:start] + 'void PlayLayer::onDrawImGui() {}\n\n' + s[end:]
+              s = '#include "axmol.h"\n' + s
+              if name == 'PlayLayer.cpp':
+                  s = s.replace('USING_NS_AX_EXT;', '')
+                  s = s.replace('GLfloat', 'float')
               p.write_text(s)
           p = Path('Source/CocosExplorer.cpp')
           s = p.read_text()
