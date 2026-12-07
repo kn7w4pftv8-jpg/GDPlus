@@ -577,6 +577,206 @@ jobs:
               }
           ''', 1)
           p.write_text(s)
+          # Build 21: touch pause, floor UV scrolling, original Icon Kit panel and saved colors.
+          p = Path('Source/UILayer.h')
+          s = p.read_text().replace('bool init();','bool init();\n    void showPause();\n    void dismissPause();\n    ax::Node* _pauseOverlay = nullptr;')
+          p.write_text(s)
+          p = Path('Source/UILayer.cpp')
+          s = p.read_text()
+          s = '#include "axmol.h"\n#include "AudioEngine.h"\n#include "MenuItemSpriteExtra.h"\n' + s
+          needle = 'dir->getEventDispatcher()->addEventListenerWithSceneGraphPriority(listener, this);'
+          assert needle in s
+          s = s.replace(needle, needle + '''
+              auto pauseSprite = ax::Sprite::createWithSpriteFrameName("GJ_pauseBtn_001.png");
+              if (pauseSprite)
+              {
+                  auto item = MenuItemSpriteExtra::create(pauseSprite, [this](ax::Node*) { showPause(); });
+                  if (item)
+                  {
+                      auto menu = ax::Menu::create(item, nullptr);
+                      auto size = dir->getWinSize();
+                      menu->setPosition(size.width - 28.f, size.height - 26.f);
+                      addChild(menu, 30);
+                  }
+              }
+          ''',1)
+          s += '''
+          // Freeze the gameplay subtree and its scheduled callbacks, but leave the HUD responsive.
+          static void pauseGameTree(ax::Node* node, ax::Node* hud, bool pause)
+          {
+              if (!node || node == hud) return;
+              if (pause) node->pause();
+              else node->resume();
+              for (auto child : node->getChildren()) pauseGameTree(child, hud, pause);
+          }
+          
+          void UILayer::showPause()
+          {
+              if (_pauseOverlay) return;
+              auto pl = PlayLayer::getInstance();
+              if (!pl) return;
+              pl->_player1->releaseButton();
+              if (pl->_isDualMode) pl->_player2->releaseButton();
+              _listener->setEnabled(false);
+              pauseGameTree(pl, this, true);
+              ax::AudioEngine::pauseAll();
+              auto size = ax::Director::getInstance()->getWinSize();
+              auto shade = ax::LayerColor::create(ax::Color4B(0,0,0,185), size.width, size.height);
+              _pauseOverlay = shade;
+              addChild(shade, 100);
+              auto blocker = ax::EventListenerTouchOneByOne::create();
+              blocker->setSwallowTouches(true);
+              blocker->onTouchBegan = [](ax::Touch*,ax::Event*) { return true; };
+              _eventDispatcher->addEventListenerWithSceneGraphPriority(blocker, shade);
+              if (auto title = ax::Label::createWithBMFont("bigFont-hd.fnt", "Paused"))
+              {
+                  title->setPosition(size.width/2, size.height*.77f);
+                  shade->addChild(title);
+              }
+              auto menu = ax::Menu::create();
+              menu->setPosition(ax::Vec2::ZERO);
+              shade->addChild(menu, 10);
+              auto addButton = [&](const char* frame, float x, const std::function<void(ax::Node*)>& callback) {
+                  auto spr = ax::Sprite::createWithSpriteFrameName(frame);
+                  if (!spr) return;
+                  auto item = MenuItemSpriteExtra::create(spr, callback);
+                  if (!item) return;
+                  item->setPosition(x,size.height*.5f);
+                  menu->addChild(item);
+              };
+              addButton("GJ_menuBtn_001.png",size.width/2-90,[this](ax::Node*) {
+                  auto game = PlayLayer::getInstance();
+                  dismissPause();
+                  if(game) game->exit();
+              });
+              addButton("GJ_playBtn2_001.png",size.width/2,[this](ax::Node*) { dismissPause(); });
+              addButton("GJ_replayBtn_001.png",size.width/2+90,[this](ax::Node*) {
+                  auto game = PlayLayer::getInstance();
+                  dismissPause();
+                  if(game) game->resetLevel();
+              });
+          }
+          void UILayer::dismissPause()
+          {
+              if (!_pauseOverlay) return;
+              auto overlay = _pauseOverlay;
+              _pauseOverlay = nullptr;
+              overlay->removeFromParent();
+              if(auto game = PlayLayer::getInstance()) pauseGameTree(game,this,false);
+              _listener->setEnabled(true);
+              ax::AudioEngine::resumeAll();
+          }
+          '''
+          p.write_text(s)
+          p = Path('Source/GroundLayer.cpp')
+          s = p.read_text()
+          s = '#include <cmath>\n#include <platform/FileUtils.h>\n' + s
+          needle = 'this->_sprite->setPositionX(this->_sprite->getPositionX() - dt * this->m_fSpeed);'
+          assert needle in s
+          s = s.replace(needle, '''
+              if (!ax::FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png"))
+              {
+                  // Shift texture coordinates left while the floor geometry remains fixed.
+                  auto rect = _sprite->getTextureRect();
+                  rect.origin.x = dt <= 0.f ? 0.f : std::fmod(rect.origin.x + std::abs(dt * m_fSpeed), m_fOneGroundSize);
+                  _sprite->setTextureRect(rect);
+                  _sprite->setPositionX(0);
+                  return;
+              }
+              ''' + needle,1)
+          p.write_text(s)
+          p = Path('Source/GameManager.h')
+          s = p.read_text().replace('int _selectedCube;', '''int _selectedCube;
+              int _legacyColor1 = 0x7dff00;
+              int _legacyColor2 = 0x00ffff;
+              bool _legacyColorsSaved = false;''')
+          p.write_text(s)
+          p = Path('Source/GameManager.cpp')
+          s = p.read_text()
+          s = s.replace('SAVE_INT(_selectedCube);','SAVE_INT(_selectedCube);\n    SAVE_INT(_legacyColor1);\n    SAVE_INT(_legacyColor2);\n    set<bool>("_legacyColorsSaved", true);',1)
+          s = s.replace('LOAD_INT(_selectedCube);','LOAD_INT(_selectedCube);\n    if (get<bool>("_legacyColorsSaved")) {\n        LOAD_INT(_legacyColor1);\n        LOAD_INT(_legacyColor2);\n    }',1)
+          p.write_text(s)
+          p = Path('Source/PlayLayer.cpp')
+          s = p.read_text()
+          needle = '_player1->setMainColor({125, 255, 0});'
+          assert needle in s
+          s = s.replace(needle, '''
+              auto gm = GameManager::getInstance();
+              auto decodeLegacyColor = [](int c) { return ax::Color3B((c>>16)&255,(c>>8)&255,c&255); };
+              auto legacyColor1 = decodeLegacyColor(gm->_legacyColor1);
+              auto legacyColor2 = decodeLegacyColor(gm->_legacyColor2);
+              _player1->setMainColor(legacyColor1);''',1)
+          s = s.replace('_player1->setSecondaryColor({0, 255, 255});','_player1->setSecondaryColor(legacyColor2);',1)
+          s = s.replace('_player2->setMainColor({125, 255, 0});','_player2->setMainColor(legacyColor1);',1)
+          s = s.replace('_player2->setSecondaryColor({0, 255, 255});','_player2->setSecondaryColor(legacyColor2);',1)
+          # Exit really replaces gameplay instead of retaining it beneath level selection.
+          s = s.replace('Director::getInstance()->pushScene(\n\t\tTransitionFade::create(0.5f, LevelSelectLayer::scene(getLevel()->_levelID - 1)));','Director::getInstance()->replaceScene(\n\t\tTransitionFade::create(0.5f, LevelSelectLayer::scene(getLevel()->_levelID - 1)));',1)
+          p.write_text(s)
+          p = Path('Source/GarageLayer.cpp')
+          s = p.read_text()
+          needle = 'int selected = std::max(1, std::min(13, gm->_selectedCube));'
+          assert needle in s
+          s = s.replace(needle, '''
+                  auto decode = [](int c) { return Color3B((c>>16)&255,(c>>8)&255,c&255); };
+                  int maxIcon = 13;
+                  int selected = std::max(1, std::min(maxIcon, gm->_selectedCube));
+                  auto panel = ui::Scale9Sprite::create("square02_001-hd.png");
+                  if (panel)
+                  {
+                      panel->setColor(Color3B(0,0,0));
+                      panel->setOpacity(115);
+                      panel->setContentSize(Vec2(std::min(size.width-44.f, 500.f),size.height*.23f));
+                      panel->setPosition(size.width/2,size.height*.49f);
+                      addChild(panel,0);
+                  }
+                  auto colorPanel = ui::Scale9Sprite::create("square02_001-hd.png");
+                  if (colorPanel)
+                  {
+                      colorPanel->setColor(Color3B(0,0,0));
+                      colorPanel->setOpacity(130);
+                      colorPanel->setContentSize(Vec2(std::min(size.width-44.f, 500.f),size.height*.28f));
+                      colorPanel->setPosition(size.width/2,size.height*.19f);
+                      addChild(colorPanel,0);
+                  }
+          ''',1)
+          s = s.replace('preview->setColor(Color3B(125,255,0));','preview->setColor(decode(gm->_legacyColor1));',1)
+          s = s.replace('detail->setColor(Color3B(0,255,255));','detail->setColor(decode(gm->_legacyColor2));',1)
+          s = s.replace('cube->setColor(Color3B(125,255,0));','cube->setColor(Color3B(220,220,220));',1)
+          s = s.replace('layer->setColor(Color3B(0,255,255));','layer->setColor(Color3B(140,140,140));',1)
+          needle = '        return true;\n    }'
+          assert needle in s
+          s = s.replace(needle, '''
+                  const int colors[] = {0x7dff00,0x00ff00,0x00ff7d,0x00ffff,0x007dff,0x0000ff,0x7d00ff,0xff00ff,0xff007d,0xff0000,0xff7d00,0xffff00,0xffffff,0x7d7d7d,0x000000};
+                  float swatchSpacing = std::min(23.f,(size.width-100.f)/15.f);
+                  float left = size.width/2 - 6.f*swatchSpacing;
+                  for(int row=0;row<2;++row)
+                  {
+                      float y = size.height*(row==0?.24f:.135f);
+                      auto caption = Label::createWithBMFont("bigFont-hd.fnt",row==0?"Col 1":"Col 2");
+                      if(caption) { caption->setScale(.42f); caption->setPosition(left-38,y); addChild(caption,1); }
+                      auto selection = Sprite::createWithSpriteFrameName("GJ_select_001.png");
+                      if(selection) { selection->setScale(.55f); addChild(selection,3); }
+                      for(int i=0;i<15;++i)
+                      {
+                          int rgb=colors[i];
+                          auto swatch=Sprite::create("square.png");
+                          if(!swatch) continue;
+                          swatch->setColor(decode(rgb));
+                          swatch->setScale((swatchSpacing-3.f)/std::max(1.f,swatch->getContentSize().width));
+                          float x=left+i*swatchSpacing;
+                          auto item=MenuItemSpriteExtra::create(swatch,[gm,preview,detail,selection,decode,row,rgb,x,y](Node*) {
+                              if(row==0) {gm->_legacyColor1=rgb;preview->setColor(decode(rgb));}
+                              else {gm->_legacyColor2=rgb;detail->setColor(decode(rgb));}
+                              gm->save();
+                              if(selection) selection->setPosition(x,y);
+                          });
+                          if(item) {item->setPosition(x,y);menu->addChild(item);}
+                          if(selection && rgb==(row==0?gm->_legacyColor1:gm->_legacyColor2)) selection->setPosition(x,y);
+                      }
+                  }
+                  return true;
+              }''',1)
+          p.write_text(s)
           for p in Path('Source').rglob('*.cpp'):
               if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
                   print('Remaining ImGui include:', p)
