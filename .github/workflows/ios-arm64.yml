@@ -210,6 +210,152 @@ jobs:
           # Do not expose the unported editor in legacy mode.
           s = s.replace('levelMenu->addChild(button);', 'if (ax::FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png")) levelMenu->addChild(button);', 1)
           p.write_text(s)
+          # Build 18: use exact original level data from the user's local resource pack.
+          # No original game files are committed to this repository.
+          p = Path('Source/AppDelegate.cpp')
+          s = p.read_text().replace('director->setStatsDisplay(SHOW_FPS);', 'director->setStatsDisplay(false);')
+          p.write_text(s)
+          p = Path('Source/MenuLayer.cpp')
+          s = p.read_text()
+          start = s.index('        const auto size = Director::getInstance()->getWinSize();')
+          end = s.index('        return true;', start)
+          s = s[:start] + '''        const auto size = Director::getInstance()->getWinSize();
+                  // Uniformly scale each background tile and repeat it across the viewport.
+                  auto bg = Sprite::create("game_bg_01_001-hd.png");
+                  if (bg)
+                  {
+                      float scale = size.height / bg->getContentSize().height;
+                      float width = bg->getContentSize().width * scale;
+                      for (int i = 0; i < int(size.width / width) + 2; ++i)
+                      {
+                          auto tile = Sprite::create("game_bg_01_001-hd.png");
+                          if (!tile) continue;
+                          tile->setAnchorPoint(Vec2::ZERO);
+                          tile->setScale(scale);
+                          tile->setPosition(i * width, 0);
+                          tile->setColor(Color3B(0, 102, 255));
+                          addChild(tile, -10);
+                          tile->schedule([tile, width, size](float dt) {
+                              float x = tile->getPositionX() - 15 * dt;
+                              if (x <= -width) x += width * (int(size.width / width) + 2);
+                              tile->setPositionX(x);
+                          }, "legacy-bg-scroll");
+                      }
+                  }
+                  auto ground = Sprite::create("groundSquare_001-hd.png");
+                  if (ground)
+                  {
+                      float scale = 70.f / ground->getContentSize().height;
+                      float width = ground->getContentSize().width * scale;
+                      int count = int(size.width / width) + 2;
+                      for (int i = 0; i < count; ++i)
+                      {
+                          auto tile = Sprite::create("groundSquare_001-hd.png");
+                          if (!tile) continue;
+                          tile->setAnchorPoint(Vec2::ZERO);
+                          tile->setScale(scale);
+                          tile->setPosition(i * width, 0);
+                          tile->setColor(Color3B(0, 102, 255));
+                          addChild(tile, -5);
+                          tile->schedule([tile,width,count](float dt) {
+                              float x = tile->getPositionX() - 55 * dt;
+                              if (x <= -width) x += width * count;
+                              tile->setPositionX(x);
+                          }, "legacy-ground-scroll");
+                      }
+                      if (auto line = Sprite::createWithSpriteFrameName("floorLine_001.png"))
+                      {
+                          line->setPosition(size.width / 2, 70);
+                          addChild(line, -4);
+                      }
+                  }
+                  if (auto logo = Sprite::createWithSpriteFrameName("GJ_logo_001.png"))
+                  {
+                      logo->setScale(std::min(1.f, size.width * .72f / logo->getContentSize().width));
+                      logo->setPosition(size.width / 2, size.height * .81f);
+                      addChild(logo);
+                  }
+                  auto play = MenuItemSpriteExtra::create("GJ_playBtn_001.png", [](Node*) {
+                      Director::getInstance()->replaceScene(TransitionFade::create(0.4f, LevelSelectLayer::scene(0)));
+                  });
+                  if (play)
+                  {
+                      auto menu = Menu::create(play, nullptr);
+                      menu->setPosition(size.width / 2, size.height * .53f);
+                      addChild(menu);
+                  }
+                  if (music)
+                  {
+                      AudioEngine::play2d("menuLoop.mp3", true, 0.2f);
+                      music = false;
+                  }
+          ''' + s[end:]
+          s = '#include <algorithm>\n' + s
+          p.write_text(s)
+          # Level selection must load original data and use the original music index.
+          p = Path('Source/LevelSelectLayer.cpp')
+          s = p.read_text()
+          needle = 'auto level = GJGameLevel::createWithMinimumData(name, creator, id);'
+          assert needle in s
+          s = s.replace(needle, needle + '''
+                  if (!FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png"))
+                  {
+                      level->_musicID = id - 1;
+                      level->_levelString = FileUtils::getInstance()->getStringFromFile("LegacyLevels/" + std::to_string(id) + ".txt");
+                  }
+          ''', 1)
+          p.write_text(s)
+          p = Path('Source/LevelPage.cpp')
+          s = p.read_text()
+          # Only refuse play if the original level data really is missing.
+          s = s.replace('if (!ax::FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png"))', 'if (!ax::FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png") && _level->_levelString.empty())', 1)
+          s = s.replace('Original resources loaded. Gameplay port in progress.', 'Original level data missing.')
+          # Don't even construct an incompatible editor button in legacy mode.
+          start = s.index('\tauto buttonSprite = ButtonSprite::create("editor"')
+          end = s.index('\taddChild(levelMenu);', start)
+          s = s[:start] + '    if (ax::FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png")) {\n' + s[start:end] + '    }\n' + s[end:]
+          p.write_text(s)
+          # The 1.0 atlas contains cubes, ship, obstacles and glow frames in ONE sheet.
+          p = Path('Source/BaseGameLayer.cpp')
+          s = p.read_text()
+          s = s.replace('void BaseGameLayer::initBatchNodes()\n{', '''void BaseGameLayer::initBatchNodes()
+          {
+              bool legacy = !ax::FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png");
+              if (legacy) _main2BatchNodeTexture = _mainBatchNodeTexture;''', 1)
+          s = s.replace('GameToolbox::getTextureString("GJ_GameSheetGlow.png")', 'GameToolbox::getTextureString(legacy ? "GJ_GameSheet.png" : "GJ_GameSheetGlow.png")', 1)
+          s = '#include <platform/FileUtils.h>\n' + s
+          p.write_text(s)
+          # Create inactive mode nodes safely, but never display newer mode artwork in 1.0.
+          p = Path('Source/PlayerObject.cpp')
+          s = p.read_text()
+          s = s.replace('m_pShipSecondarySprite = Sprite::createWithSpriteFrameName("ship_01_2_001.png");', '''m_pShipSecondarySprite = Sprite::createWithSpriteFrameName("ship_01_2_001.png");
+              if (!m_pShipSecondarySprite) {
+                  m_pShipSecondarySprite = Sprite::createWithSpriteFrameName("ship_01_001.png");
+                  m_pShipSecondarySprite->setOpacity(0);
+              }''')
+          for name in ('player_ball_01_001.png', 'player_ball_01_2_001.png', 'bird_01_001.png', 'bird_01_2_001.png', 'bird_01_3_001.png'):
+              s = s.replace('Sprite::createWithSpriteFrameName("' + name + '")', '(ax::FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png") ? Sprite::createWithSpriteFrameName("' + name + '") : Sprite::createWithSpriteFrameName("player_01_001.png"))')
+          s = '#include <platform/FileUtils.h>\n' + s
+          p.write_text(s)
+          # Keep graphics and sprite creation on the render thread, not a worker.
+          p = Path('Source/PlayLayer.cpp')
+          s = p.read_text()
+          s = s.replace('std::thread t_gameObjects([&]() {', 'auto t_gameObjects = [&]() {', 1)
+          s = s.replace('});\n\tt_gameObjects.join();', '};\n\tt_gameObjects();', 1)
+          # Protect legacy triggers and color fields against incorrect object classes.
+          s = re.sub(r'(?m)^(\s*)(dynamic_cast<EffectGameObject\*>\(obj\)->(?:_color\.[rgb]|_duration) = [^;]+;)', r'\1if (dynamic_cast<EffectGameObject*>(obj)) \2', s)
+          s = s.replace('for (size_t i = 0; i < d.size() - 1; i += 2)', 'for (size_t i = 0; i + 1 < d.size(); i += 2)', 1)
+          # Give the actual native player a valid atlas texture for batch rendering.
+          p.write_text(s)
+          p = Path('Source/PlayerObject.cpp')
+          s = p.read_text().replace('setTextureRect(Rect(0, 0, 30, 30));', '''if (!ax::FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png"))
+                  setTexture(Director::getInstance()->getTextureCache()->addImage("GJ_GameSheet-hd.png"));
+              setTextureRect(Rect(0, 0, 30, 30));''', 1)
+          # The player is a container; the actual icon is drawn by its children.
+          # Keep the base sprite transparent via an original transparent portion of its texture instead of drawing a random region.
+          s = s.replace('setTexture(Director::getInstance()->getTextureCache()->addImage("GJ_GameSheet-hd.png"));', 'setTexture(ax::Director::getInstance()->getTextureCache()->addImage("GJ_GameSheet-hd.png"));')
+          s = '#include <renderer/TextureCache.h>\n' + s
+          p.write_text(s)
           for p in Path('Source').rglob('*.cpp'):
               if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
                   print('Remaining ImGui include:', p)
