@@ -412,6 +412,171 @@ jobs:
           assert needle in s
           s = s.replace(needle, 'LevelPage::replacingScene = true;\n    ' + needle, 1)
           p.write_text(s)
+          # Build 20: original gameplay presentation and functional 1.0 Icon Kit.
+          p = Path('Source/PlayLayer.cpp')
+          s = p.read_text()
+          s = '#include <cmath>\n#include "GameManager.h"\n' + s
+          # Legacy triggers are logic-only and must fire on crossing X, regardless of hitbox.
+          needle = 'obj->customSetup();'
+          assert needle in s
+          s = s.replace(needle, needle + '''
+                              if (obj->_isTrigger && !ax::FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png"))
+                              {
+                                  obj->setVisible(false);
+                                  auto trigger = static_cast<EffectGameObject*>(obj);
+                                  trigger->_wasTriggerActivated = false;
+                                  trigger->_duration = 0;
+                                  trigger->_color = Color3B::WHITE;
+                                  trigger->_blending = false;
+                              }
+          ''', 1)
+          needle = 'auto objBounds = obj->getOuterBounds();'
+          assert needle in s
+          s = s.replace(needle, '''
+                          if (obj->_isTrigger && !ax::FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png"))
+                              continue;
+                          ''' + needle, 1)
+          needle = 'this->updateCamera(step);'
+          assert needle in s
+          s = s.replace(needle, needle + '''
+              if (!ax::FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png"))
+              {
+                  for (auto obj : _pObjects)
+                  {
+                      if (!obj || !obj->_isTrigger) continue;
+                      auto trigger = static_cast<EffectGameObject*>(obj);
+                      if (!trigger->_wasTriggerActivated && trigger->getPositionX() <= _player1->getPositionX())
+                      {
+                          trigger->triggerActivated(dt);
+                          trigger->_wasTriggerActivated = true;
+                      }
+                  }
+                  if (_colorChannels.contains(1000)) m_pBG->setColor(_colorChannels.at(1000)._color);
+                  float tile = 512.f * m_pBG->getScale();
+                  m_pBG->setPosition(m_obCamPos.x - std::fmod(std::max(0.f, m_obCamPos.x) * .2f, tile), m_obCamPos.y);
+              }
+          ''', 1)
+          # Use a repeated 512-point tile (the real HD texture is 1024 pixels) without stretching.
+          needle = 'this->addChild(this->m_pBG, -100);'
+          assert needle in s
+          s = s.replace(needle, '''
+              if (!ax::FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png"))
+              {
+                  float scale = std::max(1.f, winSize.height / 512.f);
+                  m_pBG->setAnchorPoint(Vec2::ZERO);
+                  m_pBG->setTextureRect(Rect(0, 0, winSize.width / scale + 1024.f, 512.f));
+                  m_pBG->setScale(scale);
+                  m_pBG->setPosition(Vec2::ZERO);
+              }
+              ''' + needle, 1)
+          # Apply legacy player choice consistently, not a random cube every attempt.
+          s = s.replace('PlayerObject::create(GameToolbox::randomInt(1, 12), this)', 'PlayerObject::create(ax::FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png") ? GameToolbox::randomInt(1, 12) : std::max(1, std::min(13, GameManager::getInstance()->_selectedCube)), this)')
+          # Prevent extra modern glow overlays on 1.0 blocks.
+          s = s.replace('GameObject::create(frame, GameObject::getGlowFrame(id))', 'GameObject::create(frame, ax::FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png") ? GameObject::getGlowFrame(id) : std::string_view{})', 1)
+          s = s.replace('m_pBG->setPositionX(dir->getWinSize().x / 2);', 'm_pBG->setPositionX(ax::FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png") ? dir->getWinSize().x / 2 : 0.f);', 1)
+          p.write_text(s)
+          p = Path('Source/GameObject.cpp')
+          s = p.read_text()
+          needle = 'float opacityMultiplier = 1.f;'
+          assert needle in s
+          s = s.replace(needle, '''
+              if (!ax::FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png"))
+              {
+                  if (_isTrigger) { setVisible(false); return; }
+                  // Preserve original sprite colors and alpha, rather than modern object tint channels.
+                  setColor(Color3B::WHITE);
+                  setBlendFunc(BlendFunc::ALPHA_PREMULTIPLIED);
+                  for (auto child : _childSprites)
+                  {
+                      child->setColor(Color3B::WHITE);
+                      child->setBlendFunc(BlendFunc::ALPHA_PREMULTIPLIED);
+                  }
+                  return;
+              }
+              ''' + needle, 1)
+          p.write_text(s)
+          # Restore original Icon Kit entry point.
+          p = Path('Source/MenuLayer.cpp')
+          s = p.read_text()
+          needle = 'menu->setPosition(size.width / 2, size.height * .53f);'
+          assert needle in s
+          s = s.replace(needle, needle + '''
+                      auto garage = MenuItemSpriteExtra::create("GJ_garageBtn_001.png", [](Node*) {
+                          Director::getInstance()->pushScene(TransitionFade::create(.3f, GarageLayer::scene(true)));
+                      });
+                      if (garage)
+                      {
+                          garage->setPosition(-110, 0);
+                          menu->addChild(garage);
+                      }
+          ''', 1)
+          p.write_text(s)
+          # A separate cube-only garage uses the original atlas, not the incompatible modern tabs.
+          p = Path('Source/GarageLayer.cpp')
+          s = p.read_text()
+          s = '#include <algorithm>\n#include <platform/FileUtils.h>\n#include <2d/Label.h>\n#include <2d/Layer.h>\n' + s
+          needle = 'auto size  = director->getWinSize();'
+          assert needle in s
+          s = s.replace(needle, needle + '''
+              if (!FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png"))
+              {
+                  GameToolbox::createBG(this, {40, 110, 255});
+                  auto menu = Menu::create();
+                  menu->setPosition(Vec2::ZERO);
+                  addChild(menu, 2);
+                  auto back = MenuItemSpriteExtra::create("GJ_arrow_03_001.png", [](Node*) {
+                      Director::getInstance()->popScene();
+                  });
+                  if (back) { back->setPosition(24, size.height-25); menu->addChild(back); }
+                  int selected = std::max(1, std::min(13, gm->_selectedCube));
+                  auto preview = Sprite::createWithSpriteFrameName(StringUtils::format("player_%02d_001.png", selected));
+                  auto detail = Sprite::createWithSpriteFrameName(StringUtils::format("player_%02d_2_001.png", selected));
+                  if (!preview || !detail) return true;
+                  preview->setColor(Color3B(125,255,0));
+                  detail->setColor(Color3B(0,255,255));
+                  preview->setScale(1.7f);
+                  preview->setPosition(size.width/2,size.height*.73f);
+                  preview->addChild(detail,-1);
+                  detail->setPosition(preview->getContentSize()/2);
+                  addChild(preview, 1);
+                  auto title = Label::createWithBMFont("goldFont-hd.fnt", "Icon Kit");
+                  if (title) { title->setPosition(size.width/2,size.height*.91f); addChild(title); }
+                  float spacing = std::min(34.f, (size.width-55.f)/13.f);
+                  auto marker = Sprite::createWithSpriteFrameName("GJ_select_001.png");
+                  if (marker)
+                  {
+                      marker->setPosition(size.width/2+(selected-7)*spacing,size.height*.49f);
+                      marker->setScale(.8f);
+                      addChild(marker, 1);
+                  }
+                  for (int i=1;i<=13;++i)
+                  {
+                      auto cube = Sprite::createWithSpriteFrameName(StringUtils::format("player_%02d_001.png",i));
+                      auto layer = Sprite::createWithSpriteFrameName(StringUtils::format("player_%02d_2_001.png",i));
+                      if (!cube || !layer) continue;
+                      cube->setScale(.85f);
+                      cube->setColor(Color3B(125,255,0));
+                      layer->setColor(Color3B(0,255,255));
+                      cube->addChild(layer,-1);
+                      layer->setPosition(cube->getContentSize()/2);
+                      auto item = MenuItemSpriteExtra::create(cube,[gm,preview,detail,marker,i,size,spacing](Node*) {
+                          gm->_selectedCube=i;
+                          gm->save();
+                          preview->setSpriteFrame(StringUtils::format("player_%02d_001.png",i));
+                          detail->setSpriteFrame(StringUtils::format("player_%02d_2_001.png",i));
+                          detail->setPosition(preview->getContentSize()/2);
+                          if(marker) marker->setPosition(size.width/2+(i-7)*spacing,size.height*.49f);
+                      });
+                      if (item)
+                      {
+                          item->setPosition(size.width/2+(i-7)*spacing,size.height*.49f);
+                          menu->addChild(item);
+                      }
+                  }
+                  return true;
+              }
+          ''', 1)
+          p.write_text(s)
           for p in Path('Source').rglob('*.cpp'):
               if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
                   print('Remaining ImGui include:', p)
