@@ -356,6 +356,62 @@ jobs:
           s = s.replace('setTexture(Director::getInstance()->getTextureCache()->addImage("GJ_GameSheet-hd.png"));', 'setTexture(ax::Director::getInstance()->getTextureCache()->addImage("GJ_GameSheet-hd.png"));')
           s = '#include <renderer/TextureCache.h>\n' + s
           p.write_text(s)
+          # Build 19: restore legacy trigger atlas names and protect level initialization.
+          p = Path('Source/PlayLayer.cpp')
+          s = p.read_text()
+          needle = 'std::string_view frame = GameObject::_pBlocks.at(id);'
+          assert needle in s
+          s = s.replace(needle, needle + '''
+                              if (!ax::FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png"))
+                              {
+                                  if (id == 29) frame = "edit_eTintBGBtn_001";
+                                  else if (id == 30) frame = "edit_eTintGBtn_001";
+                              }
+          ''', 1)
+          needle = 'obj = EffectGameObject::create(frame);\n\t\t\t\t\t\tobj->_isTrigger = true;'
+          assert needle in s
+          s = s.replace(needle, 'obj = EffectGameObject::create(frame);\n                        if (obj) obj->_isTrigger = true;', 1)
+          s = '#include <platform/FileUtils.h>\n' + s
+          # All legacy level headers omit modern game mode/speed fields; initialize explicitly.
+          s = s.replace('setLevel(level);', '''setLevel(level);
+              _levelSettings = {};
+              _bgID = 1;
+              _groundID = 1;''', 1)
+          # Avoid losing touch/animation state when unsupported properties are encountered.
+          s = s.replace('case 4:\n\t\t\t\t\tobj->setScaleX(-1.f * GameToolbox::stoi(d[i + 1]));', 'case 4:\n                    obj->setScaleX(GameToolbox::stoi(d[i + 1]) ? -1.f : 1.f);', 1)
+          s = s.replace('case 5:\n\t\t\t\t\tobj->setScaleY(-1.f * GameToolbox::stoi(d[i + 1]));', 'case 5:\n                    obj->setScaleY(GameToolbox::stoi(d[i + 1]) ? -1.f : 1.f);', 1)
+          # Never access the first token of an empty object record.
+          s = s.replace("auto d = GameToolbox::splitByDelimStringView(data, ',');", "auto d = GameToolbox::splitByDelimStringView(data, ',');\n            if (d.size() < 2) continue;", 1)
+          p.write_text(s)
+          p = Path('Source/GameObject.cpp')
+          s = p.read_text()
+          # Prevent null particles from crashing setup if an old plist cannot be decoded.
+          needle = '_particle = ParticleSystemQuad::create(path);'
+          assert needle in s
+          s = s.replace(needle, needle + '\n    if (!_particle) { _hasParticle = false; return; }', 1)
+          start = s.index('void GameObject::customSetup()')
+          end = s.index('void GameObject::createAndAddParticle', start)
+          s = s[:start] + re.sub(r'(?m)^(\s*)(_particle->(?:setPositionY|setStartColor)\([^;]+;)', r'\1if (_particle) \2', s[start:end]) + s[end:]
+          p.write_text(s)
+          p = Path('Source/PlayerObject.cpp')
+          s = p.read_text()
+          # Initialize the base sprite with a valid original atlas frame before changing its hitbox.
+          needle = 'if (!ax::FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png"))\n        setTexture(ax::Director::getInstance()->getTextureCache()->addImage("GJ_GameSheet-hd.png"));'
+          assert needle in s
+          s = s.replace(needle, '''if (!ax::FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png"))
+              {
+                  if (!Sprite::initWithSpriteFrameName("player_01_001.png")) return false;
+                  setOpacity(0);
+                  setCascadeOpacityEnabled(false);
+              }''', 1)
+          p.write_text(s)
+          p = Path('Source/LevelPage.cpp')
+          s = p.read_text()
+          # Preserve the selected level through the transition to gameplay.
+          needle = 'ax::Scene* scene = PlayLayer::scene(_level);'
+          assert needle in s
+          s = s.replace(needle, 'LevelPage::replacingScene = true;\n    ' + needle, 1)
+          p.write_text(s)
           for p in Path('Source').rglob('*.cpp'):
               if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
                   print('Remaining ImGui include:', p)
