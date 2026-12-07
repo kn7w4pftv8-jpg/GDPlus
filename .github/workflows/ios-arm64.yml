@@ -83,6 +83,22 @@ jobs:
           end = s.index('void LevelDebugLayer::onKeyPressed', start)
           s = s[:start] + 'void LevelDebugLayer::onDrawImgui() {}\n\n' + s[end:]
           p.write_text(s)
+          # Render circle effects through Axmol instead of unsupported raw GL calls.
+          p = Path('Source/CircleWave.cpp')
+          s = p.read_text()
+          s = s.replace('#include "platform/GL.h"', '')
+          start = s.index('void CircleWave::draw(')
+          end = s.index('void CircleWave::setColor(', start)
+          s = s[:start] + 'void CircleWave::draw(ax::Renderer* renderer, const ax::Mat4& transform, uint32_t flags)\n{\n    DrawNode::draw(renderer, transform, flags);\n}\n\n' + s[end:]
+          s = s.replace('this->_filled = filled;', 'this->_filled = filled;\n    this->_followedNode = nullptr;\n    this->setBlendFunc(BlendFunc::ADDITIVE);')
+          s = s.replace('glBlendFunc(0x302, 1);', '')
+          s = s.replace('glBlendFunc(1u, 0x303u);', '')
+          s = s.replace('glLineWidth(this->_lineWidth);', '')
+          s = s.replace('this->drawSolidCircle(this->getPosition(), this->_radius, 0.0f, (this->_radius <= 400.0) ? (30) : (60), this->_color);', 'this->drawSolidCircle(Vec2::ZERO, this->_radius, 0.0f, this->_radius <= 400.0f ? 30 : 60, this->getColor());')
+          s = s.replace('this->drawCircle(this->getPosition(), this->_radius, 0.0f, this->_radius <= 400.0 ? 30 : 60, false, this->_color);', 'this->drawCircle(Vec2::ZERO, this->_radius, 0.0f, this->_radius <= 400.0f ? 30 : 60, false, this->getColor(), this->_lineWidth);')
+          s = s.replace('_followedNode->getPosition() / 2', '_followedNode->getPosition()')
+          assert 'glBlendFunc(' not in s and 'glLineWidth(' not in s
+          p.write_text(s)
           for p in Path('Source').rglob('*.cpp'):
               if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
                   print('Remaining ImGui include:', p)
