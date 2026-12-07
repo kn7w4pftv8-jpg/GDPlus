@@ -120,7 +120,9 @@ jobs:
           APP="$(find build-ios -type d -name OpenGD.app -print -quit)"
           test -n "$APP"
           EXEC="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")"
-          lipo -verify_arch arm64 "$APP/$EXEC"
+          test -f "$APP/$EXEC"
+          xcrun lipo -info "$APP/$EXEC"
+          xcrun lipo "$APP/$EXEC" -verify_arch arm64
           xcrun vtool -show-build "$APP/$EXEC" | tee platform.txt
           grep -Eq 'platform[[:space:]]+IOS([[:space:]]|$)' platform.txt
           mkdir -p staging/Payload
