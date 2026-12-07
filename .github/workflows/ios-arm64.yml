@@ -40,6 +40,13 @@ jobs:
           s = s.replace('add_subdirectory(${_AX_ROOT}/axmol ${ENGINE_BINARY_PATH}/axmol/axmol)', 'add_subdirectory(${_AX_ROOT}/core ${ENGINE_BINARY_PATH}/axmol/core)')
           s = s.replace('ax_setup_app_props(${APP_NAME})', 'if(COMMAND ax_setup_app_props)\n    ax_setup_app_props(${APP_NAME})\nendif()')
           p.write_text(s)
+          # Supply a neutral placeholder only for the missing native launch screen.
+          import struct, zlib
+          def chunk(t, d):
+              return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t+d) & 0xffffffff)
+          img = Path('proj.ios_mac/ios/targets/ios/LaunchScreenBackground.png')
+          if not img.exists():
+              img.write_bytes(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 1, 1, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(bytes([0, 0, 0, 0]))) + chunk(b'IEND', b''))
           PY
           cmake -S . -B build-ios -G Xcode \
             -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos \
