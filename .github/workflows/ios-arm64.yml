@@ -2271,6 +2271,60 @@ jobs:
               if(help){help->setPosition(size.width/2+size.height*.225f,size.height*.115f);help->setScale(size.height*.115f/std::max(1.f,help->getContentSize().height));menu->addChild(help);}
           '''+s[b:]
           p.write_text(s)
+          # Build 36 final: functional editor color picker from the bundled 2013 atlas.
+          p=Path('Source/CreatorLayer.cpp')
+          s=p.read_text()
+          s=s.replace('int scrollX=0;','int scrollX=0;\n    int bgColor=0x287dff, groundColor=0x0066ff;',1)
+          s=s.replace('void songSettings() {','''static Color3B editorRGB(int c){return Color3B((c>>16)&255,(c>>8)&255,c&255);}
+              void pickEditorColor(int row,Sprite* swatch) {
+                  auto cache=SpriteFrameCache::getInstance();
+                  if(!cache->findFrame("huePickerBackground.png"))cache->addSpriteFramesWithFile("CCControlColourPickerSpriteSheet-hd.plist");
+                  auto wheel=Sprite::createWithSpriteFrameName("huePickerBackground.png");
+                  auto disk=Sprite::createWithSpriteFrameName("colourPickerBackground.png");
+                  if(!wheel||!disk)return;
+                  auto pane=LayerColor::create(Color4B(0,0,0,165),sz.width,sz.height);overlay->addChild(pane,20);
+                  auto panel=ui::Scale9Sprite::create("square02_001-hd.png");if(panel){panel->setColor(Color3B(0,0,0));panel->setContentSize(Size(sz.height*.78f,sz.height*.80f));panel->setPosition(sz/2);pane->addChild(panel);}
+                  auto label=Label::createWithBMFont("goldFont-hd.fnt","Select Color");if(label){label->setPosition(sz.width/2,sz.height*.83f);pane->addChild(label,2);}
+                  Vec2 center(sz.width/2,sz.height*.50f);float radius=sz.height*.25f;
+                  wheel->setPosition(center);wheel->setScale(radius*2/std::max(1.f,wheel->getContentSize().width));pane->addChild(wheel,2);
+                  disk->setPosition(center);disk->setScale(radius*1.46f/std::max(1.f,disk->getContentSize().width));disk->setColor(editorRGB(row?groundColor:bgColor));pane->addChild(disk,3);
+                  if(auto surface=Sprite::createWithSpriteFrameName("colourPickerOverlay.png")){surface->setPosition(center);surface->setScale(radius*1.46f/std::max(1.f,surface->getContentSize().width));pane->addChild(surface,4);}
+                  auto marker=Sprite::createWithSpriteFrameName("colourPicker.png");if(marker){marker->setPosition(center+Vec2(radius*.86f,0));marker->setScale(.5f);pane->addChild(marker,6);}
+                  auto cursor=Sprite::createWithSpriteFrameName("colourPicker.png");if(cursor){cursor->setPosition(center);cursor->setScale(.5f);pane->addChild(cursor,6);}
+                  auto hue=std::make_shared<float>(row?3.6f:3.8f);auto sat=std::make_shared<float>(1.f);auto val=std::make_shared<float>(1.f);
+                  auto hsv=[](float h,float s,float v){float c=v*s,x=c*(1.f-std::abs(std::fmod(h,2.f)-1.f)),m=v-c;float r=0,g=0,b=0;int k=int(h)%6;
+                      if(k==0){r=c;g=x;}else if(k==1){r=x;g=c;}else if(k==2){g=c;b=x;}else if(k==3){g=x;b=c;}else if(k==4){r=x;b=c;}else{r=c;b=x;}return (int((r+m)*255)<<16)|(int((g+m)*255)<<8)|int((b+m)*255);};
+                  auto update=[this,row,swatch,center,radius,marker,cursor,disk,hue,sat,val,hsv](Vec2 pt){
+                      Vec2 d=pt-center;float dist=d.length();
+                      if(dist>radius*1.08f)return;
+                      if(dist>radius*.72f){float h=(std::atan2(d.y,d.x)*180.f/3.14159265f+180.f)/60.f;*hue=std::fmod(h,6.f);if(marker)marker->setPosition(center+d*(radius*.86f/std::max(1.f,dist)));disk->setColor(editorRGB(hsv(*hue,1,1)));}
+                      else {*sat=std::clamp(.5f-d.x/(radius*1.44f),0.f,1.f);*val=std::clamp(.5f+d.y/(radius*1.44f),0.f,1.f);if(cursor)cursor->setPosition(pt);}
+                      int c=hsv(*hue,*sat,*val);if(row)groundColor=c;else bgColor=c;swatch->setColor(editorRGB(c));
+                  };
+                  auto touch=EventListenerTouchOneByOne::create();touch->setSwallowTouches(true);touch->onTouchBegan=[update,center,radius](Touch* t,Event*){if((t->getLocation()-center).length()>radius*1.08f)return false;update(t->getLocation());return true;};touch->onTouchMoved=[update](Touch* t,Event*){update(t->getLocation());};getEventDispatcher()->addEventListenerWithSceneGraphPriority(touch,pane);
+                  auto block=EventListenerTouchOneByOne::create();block->setSwallowTouches(true);block->onTouchBegan=[](Touch*,Event*){return true;};getEventDispatcher()->addEventListenerWithSceneGraphPriority(block,panel?static_cast<Node*>(panel):static_cast<Node*>(pane));
+                  auto menu=Menu::create();menu->setPosition(Vec2::ZERO);pane->addChild(menu,8);labelButton(menu,"OK",sz.width/2,sz.height*.17f,[pane](Node*){pane->removeFromParent();});
+              }
+              void songSettings() {''',1)
+          s=s.replace('sw->setColor(row?Color3B(0,102,255):Color3B(40,125,255));sw->setPosition(x,sz.height*.54f);sw->setScale(sz.height*.095f/std::max(1.f,sw->getContentSize().width));overlay->addChild(sw,2);','sw->setColor(editorRGB(row?groundColor:bgColor));auto item=MenuItemSpriteExtra::create(sw,[this,row,sw](Node*){pickEditorColor(row,sw);});if(item){item->setPosition(x,sz.height*.54f);item->setScale(sz.height*.095f/std::max(1.f,sw->getContentSize().width));m->addChild(item);}',1)
+          s=s.replace('std::string data="kS1,40,kS2,62,kS3,255,kS4,0,kS5,19,kS6,200,kA1,"+std::to_string(song)+";";','std::string data="kS1,"+std::to_string((bgColor>>16)&255)+",kS2,"+std::to_string((bgColor>>8)&255)+",kS3,"+std::to_string(bgColor&255)+",kS4,"+std::to_string((groundColor>>16)&255)+",kS5,"+std::to_string((groundColor>>8)&255)+",kS6,"+std::to_string(groundColor&255)+",kA1,"+std::to_string(song)+";";',1)
+          s=s.replace('ax::UserDefault::getInstance()->setIntegerForKey("legacyEditorSong",song);','ax::UserDefault::getInstance()->setIntegerForKey("legacyEditorBG",bgColor);ax::UserDefault::getInstance()->setIntegerForKey("legacyEditorGround",groundColor);ax::UserDefault::getInstance()->setIntegerForKey("legacyEditorSong",song);',1)
+          s=s.replace('song=std::max(0,std::min(6,ax::UserDefault::getInstance()->getIntegerForKey("legacyEditorSong",0)));','bgColor=ax::UserDefault::getInstance()->getIntegerForKey("legacyEditorBG",0x287dff);groundColor=ax::UserDefault::getInstance()->getIntegerForKey("legacyEditorGround",0x0066ff);song=std::max(0,std::min(6,ax::UserDefault::getInstance()->getIntegerForKey("legacyEditorSong",0)));',1)
+          s='#include <memory>\n'+s
+          p.write_text(s)
+          p=Path('Source/LevelSelectLayer.cpp')
+          s=p.read_text()
+          s=s.replace('_levelPages = layers;','''if(!FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png")){
+                  auto last=Layer::create();auto text=Label::createWithBMFont("bigFont-hd.fnt","Coming Soon!");
+                  if(text){text->setPosition(winSize.width/2,winSize.height*.66f);last->addChild(text);}
+                  layers.push_back(last);
+              }
+              _levelPages = layers;''',1)
+          s=s.replace('{255,230,0},{0,210,0}}','{255,230,0},{0,210,0},{0,210,235}}',1)
+          s=s.replace('std::min(6,page)','std::min(7,page)',1).replace('std::min(6,int(_bsl->_currentPage))','std::min(7,int(_bsl->_currentPage))',1)
+          s=s.replace('dlLabelMenu->setPosition({ winSize.width / 2, 35 });','dlLabelMenu->setPosition({winSize.width/2,winSize.height*.105f});',1)
+          s=s.replace('infoMenu->addChild(infoBtn, 1);','infoMenu->addChild(infoBtn, 1);if(!FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png"))infoMenu->setVisible(false);',1)
+          p.write_text(s)
           for p in Path('Source').rglob('*.cpp'):
               if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
                   print('Remaining ImGui include:', p)
