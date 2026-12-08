@@ -2022,6 +2022,255 @@ jobs:
           s=replace_required(s,'addButton("GJ_replayBtn_001.png",size.width/2+90','addButton("GJ_replayBtn_001.png",size.width/2-90')
           # Keep existing restart behavior until real practice checkpoints are implemented.
           p.write_text(s)
+          # Build 36: original 2013 reference layout, actual atlas chrome and controls.
+          p=Path('Source/MenuLayer.cpp')
+          s=p.read_text()
+          helper='''
+          static Sprite* legacyArt(Node* parent,const char* name,float x,float y,float w,float h=0,int z=1) {
+              auto a=Sprite::createWithSpriteFrameName(name);
+              if(!a)return nullptr;
+              a->setPosition(x,y);
+              a->setScaleX(w/std::max(1.f,a->getContentSize().width));
+              a->setScaleY(h>0?h/std::max(1.f,a->getContentSize().height):a->getScaleX());
+              parent->addChild(a,z);return a;
+          }
+          static LayerColor* legacyWindow(Node* parent,const char* title,bool brown=true) {
+              auto sz=Director::getInstance()->getWinSize();
+              auto layer=LayerColor::create(Color4B(0,0,0,145),sz.width,sz.height);
+              parent->addChild(layer,90);
+              auto listener=EventListenerTouchOneByOne::create();
+              listener->setSwallowTouches(true);listener->onTouchBegan=[](Touch*,Event*){return true;};
+              Director::getInstance()->getEventDispatcher()->addEventListenerWithSceneGraphPriority(listener,layer);
+              float w=std::min(sz.width*.86f,sz.height*1.23f),h=sz.height;
+              auto body=LayerColor::create(brown?Color4B(171,98,46,255):Color4B(0,18,38,240),w*.91f,h*.69f);
+              body->setPosition(sz.width/2-w*.455f,h*.15f);layer->addChild(body);
+              legacyArt(layer,"GJ_table_side_001.png",sz.width/2-w*.47f,h*.495f,w*.045f,h*.72f,5);
+              if(auto right=legacyArt(layer,"GJ_table_side_001.png",sz.width/2+w*.47f,h*.495f,w*.045f,h*.72f,5))right->setFlippedX(true);
+              legacyArt(layer,"chain_01_001.png",sz.width/2-w*.40f,h*.965f,w*.037f,h*.11f,4);
+              legacyArt(layer,"chain_01_001.png",sz.width/2+w*.40f,h*.965f,w*.037f,h*.11f,4);
+              legacyArt(layer,"GJ_table_top_001.png",sz.width/2,h*.875f,w,h*.12f,6);
+              legacyArt(layer,"GJ_table_bottom_001.png",sz.width/2,h*.105f,w,h*.12f,6);
+              auto label=Label::createWithBMFont("bigFont-hd.fnt",title);
+              if(label){label->setPosition(sz.width/2,h*.885f);label->setScale(h*.075f/std::max(1.f,label->getContentSize().height));layer->addChild(label,7);}
+              auto m=Menu::create();m->setPosition(Vec2::ZERO);layer->addChild(m,9);
+              auto back=MenuItemSpriteExtra::create("GJ_arrow_03_001.png",[layer](Node*){layer->removeFromParent();});
+              if(back){back->setPosition(h*.073f,h*.93f);m->addChild(back);}
+              return layer;
+          }
+          static void legacyHelp(Node* parent,int page=0) {
+              const char* art[]={"tutorial_01_001.png","tutorial_02_001.png","tutorial_03_001.png","tutorial_04_001.png","tutorial_05_001.png"};
+              const char* words[]={"Tap the screen to jump.\\nHold down to keep jumping.","Hold to fly up.\\nRelease to fly down.","You can enter Practice Mode from\\nthe pause menu.\\nPractice Mode lets you place checkpoints.","Place and remove checkpoints.\\nUse AUTO to place them automatically.","Jump rings activate when you are on\\ntop of them. Tap while touching\\na ring to perform a ring jump."};
+              auto sz=Director::getInstance()->getWinSize();float h=sz.height,w=std::min(sz.width*.89f,h*1.32f);
+              auto overlay=LayerColor::create(Color4B(0,0,0,150),sz.width,h);parent->addChild(overlay,110);
+              auto l=EventListenerTouchOneByOne::create();l->setSwallowTouches(true);l->onTouchBegan=[](Touch*,Event*){return true;};Director::getInstance()->getEventDispatcher()->addEventListenerWithSceneGraphPriority(l,overlay);
+              auto panel=ui::Scale9Sprite::create("GJ_square01-hd.png");
+              if(panel){panel->setContentSize(Size(w,h*.81f));panel->setPosition(sz.width/2,h*.5f);overlay->addChild(panel);}
+              auto title=Label::createWithBMFont("bigFont-hd.fnt","How to Play");
+              if(title){title->setPosition(sz.width/2,h*.83f);title->setScale(h*.083f/std::max(1.f,title->getContentSize().height));overlay->addChild(title,2);}
+              auto text=Label::createWithBMFont("bigFont-hd.fnt",words[page]);
+              if(text){text->setPosition(sz.width/2,h*.61f);text->setScale(std::min(h*.24f/std::max(1.f,text->getContentSize().height),w*.91f/std::max(1.f,text->getContentSize().width)));overlay->addChild(text,2);}
+              legacyArt(overlay,art[page],sz.width/2-w*.11f,h*.265f,w*.73f,0,2);
+              auto m=Menu::create();m->setPosition(Vec2::ZERO);overlay->addChild(m,3);
+              auto close=MenuItemSpriteExtra::create("GJ_closeBtn_001.png",[overlay](Node*){overlay->removeFromParent();});
+              if(close){close->setPosition(sz.width/2-w*.48f,h*.87f);m->addChild(close);}
+              auto next=MenuItemSpriteExtra::create(ButtonSprite::create(page==4?"Exit":"Next"),[parent,overlay,page](Node*){overlay->removeFromParent();if(page<4)legacyHelp(parent,page+1);});
+              if(next){next->setPosition(sz.width/2+w*.38f,h*.25f);next->setScale(.75f);m->addChild(next);}
+          }
+          '''
+          s=replace_required(s,'USING_NS_AX;','USING_NS_AX;\\n'+helper)
+          # The original 16:9 layout uses logical height, not the full ultrawide width.
+          s=replace_required(s,'size.width*.195f','size.height*.345f')
+          s=replace_required(s,'size.width*.195f','size.height*.345f')
+          s=s.replace('size.height*.20f/std::max(1.f,','size.height*.195f/std::max(1.f,')
+          s=s.replace('size.height * .53f','size.height * .53f')
+          s=replace_required(s,'std::min(1.f, size.width * .72f / logo->getContentSize().width)','std::min(size.width*.90f,size.height*1.32f)/std::max(1.f,logo->getContentSize().width)')
+          s=replace_required(s,'logo->setPosition(size.width / 2, size.height * .81f);','logo->setPosition(size.width / 2, size.height * .85f);')
+          s=replace_required(s,'brand->setScale(size.width*.18f/std::max(1.f,brand->getContentSize().width));','brand->setScale(size.height*.315f/std::max(1.f,brand->getContentSize().width));')
+          s=s.replace('size.width/2-48','size.width/2-size.height*.177f').replace('size.width/2+48','size.width/2+size.height*.177f')
+          s=s.replace('button->setScale(.85f);','button->setScale(size.height*.15f/std::max(1.f,button->getContentSize().height));',1)
+          s=s.replace('button->setPosition(x, 35);','button->setPosition(x,size.height*.135f);',1)
+          s=s.replace('size.width-48, [](Node*)','size.width-size.height*.125f, [this](Node*)',1)
+          # Use the actual tutorial hint sprites, as seen in the 2013 main menu.
+          needle='auto bottom = Menu::create();'
+          s=replace_required(s,needle,'''if(!GameManager::getInstance()->_openedGarage)legacyArt(this,"GJ_chrSel_001.png",size.width/2-size.height*.50f,size.height*.38f,size.height*.265f);
+                      if(!GameManager::getInstance()->_openedCreator)legacyArt(this,"GJ_lvlEdit_001.png",size.width/2+size.height*.50f,size.height*.38f,size.height*.265f);
+                      auto bottom = Menu::create();''')
+          s=s.replace('Director::getInstance()->pushScene(TransitionFade::create(.3f, GarageLayer::scene(true)));','GameManager::getInstance()->_openedGarage=true;GameManager::getInstance()->save();Director::getInstance()->pushScene(TransitionFade::create(.3f, GarageLayer::scene(true)));',1)
+          s=s.replace('Director::getInstance()->pushScene(TransitionFade::create(.3f, CreatorLayer::scene()));','GameManager::getInstance()->_openedCreator=true;GameManager::getInstance()->save();Director::getInstance()->pushScene(TransitionFade::create(.3f, CreatorLayer::scene()));',1)
+          # Replace generic stats popup with the original hanging-table sprites and four rows.
+          s=s.replace('addLegacyBottom("GJ_statsBtn_001.png", size.width/2+size.height*.177f, [](Node*)','addLegacyBottom("GJ_statsBtn_001.png", size.width/2+size.height*.177f, [this](Node*)')
+          a=s.index('AlertLayer::create("Stats",data+')
+          b=s.index('->show();',a)+len('->show();')
+          s=s[:a]+'''auto panel=legacyWindow(this,"Stats");
+                          auto sz=Director::getInstance()->getWinSize();float w=std::min(sz.width*.86f,sz.height*1.23f)*.91f;
+                          const char* names[]={"Total Jumps:","Total Attempts:","Completed Levels:","Completed Online Levels:"};
+                          int vals[]={u->getIntegerForKey("legacyJumps",0),u->getIntegerForKey("legacyAttempts",0),completed,u->getIntegerForKey("legacyOnlineCompleted",0)};
+                          for(int j=0;j<4;++j){
+                              auto row=LayerColor::create(j%2?Color4B(200,119,58,255):Color4B(164,91,39,255),w,sz.height*.125f);
+                              row->setPosition(sz.width/2-w/2,sz.height*(.705f-j*.125f));panel->addChild(row,2);
+                              auto name=Label::createWithBMFont("goldFont-hd.fnt",names[j]);auto num=Label::createWithBMFont("goldFont-hd.fnt",std::to_string(vals[j]));
+                              if(name){name->setAnchorPoint(Vec2(0,.5f));name->setPosition(w*.05f,sz.height*.0625f);name->setScale(std::min(.65f,w*.77f/std::max(1.f,name->getContentSize().width)));row->addChild(name);}
+                              if(num){num->setPosition(w*.92f,sz.height*.0625f);num->setScale(.65f);row->addChild(num);}
+                          }'''+s[b:]
+          # Achievements: use same hanging frame over live menu, actual reward icons from the IPA plist.
+          s=s.replace('addLegacyBottom("GJ_achBtn_001.png", size.width/2-size.height*.177f, [](Node*)','addLegacyBottom("GJ_achBtn_001.png", size.width/2-size.height*.177f, [this](Node*)')
+          a=s.index('auto scene=Scene::create();',s.index('addLegacyBottom("GJ_achBtn_001.png"'))
+          b=s.index('const char* titles[]=',a)
+          s=s[:a]+'''auto scene=legacyWindow(this,"Achievements");
+                          auto sz=Director::getInstance()->getWinSize();
+                          auto list=ui::ListView::create();list->setContentSize(Size(std::min(sz.width*.86f,sz.height*1.23f)*.90f,sz.height*.68f));
+                          list->setAnchorPoint(Vec2(.5f,0));list->setPosition(Vec2(sz.width/2,sz.height*.15f));list->setBounceEnabled(true);list->setScrollBarEnabled(false);scene->addChild(list,2);
+                          '''+s[b:]
+          a=s.index('const char* titles[]=',a);b=s.index('Director::getInstance()->pushScene(scene);',a)
+          t=s[a:b]
+          t=t.replace('Size(list->getContentSize().width,49)','Size(list->getContentSize().width,sz.height*.25f)')
+          t=t.replace('t->setPosition(12,34);','t->setPosition(sz.height*.20f,sz.height*.19f);')
+          start=t.index('auto d=Label::');end=t.index('list->pushBackCustomItem(row);',start)
+          t=t[:start]+'''auto d=Label::createWithBMFont("chatFont-hd.fnt",desc[i]);
+                              if(d){d->setAnchorPoint(Vec2(0,.5f));d->setScale(.75f);d->setMaxLineWidth(row->getContentSize().width-sz.height*.23f);d->setPosition(sz.height*.20f,sz.height*.09f);row->addChild(d);}
+                              const int rewards[]={5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,6,12,7,8,9,10,11,5};
+                              const int cols[]={0x7dff00,0x00ff00,0x00ff7d,0x00ffff,0x007dff,0x0000ff,0x7d00ff,0xff00ff,0xff007d,0xff0000,0xff7d00,0xffff00};
+                              bool cube=(i<14&&i%2)||i==15||i==16;int r=rewards[i];
+                              auto reward=cube?Sprite::createWithSpriteFrameName(StringUtils::format("player_%02d_001.png",r)):Sprite::create("square.png");
+                              if(reward){if(!cube){int c=cols[r-1];reward->setColor(Color3B((c>>16)&255,(c>>8)&255,c&255));}reward->setPosition(sz.height*.10f,sz.height*.125f);reward->setScale(sz.height*.09f/std::max(1.f,reward->getContentSize().width));row->addChild(reward);}
+                              if(!done){auto lock=Sprite::createWithSpriteFrameName(cube?"GJ_lock_001.png":"GJ_lockGray_001.png");if(lock){lock->setPosition(sz.height*.10f,sz.height*.125f);lock->setScale(sz.height*.073f/std::max(1.f,lock->getContentSize().height));row->addChild(lock,3);}}
+                              '''+t[end:]
+          s=s[:a]+t+s[b+len('Director::getInstance()->pushScene(scene);'):]
+          # Settings and original tutorial artwork are presented over the main menu.
+          a=s.index('auto settings = Scene::create();')
+          b=s.index('auto u=UserDefault::getInstance();',a)
+          s=s[:a]+'''auto settings=legacyWindow(this,"Settings");
+                          auto sz=Director::getInstance()->getWinSize();
+                          auto controls=Menu::create();controls->setPosition(Vec2::ZERO);settings->addChild(controls,8);
+                          '''+s[b:]
+          s=s.replace('auto help=MenuItemSpriteExtra::create("GJ_helpBtn_001.png",[](Node*){','auto help=MenuItemSpriteExtra::create("GJ_helpBtn_001.png",[settings](Node*){',1)
+          s=s.replace('AlertLayer::create("Help","Tap to jump. Hold to continue jumping.")->show();','legacyHelp(settings);',1)
+          s=s.replace('Director::getInstance()->pushScene(settings);','',1)
+          # More Games retains actual 2013 promotional graphics, not a direct blank web redirect.
+          needle='Application::getInstance()->openURL("https://www.robtopgames.com/");'
+          i=s.index(needle,s.index('addLegacyBottom("GJ_moreGamesBtn_001.png"'))
+          s=s[:i]+'''auto panel=legacyWindow(this,"RobTop Games",false);
+                          auto sz=Director::getInstance()->getWinSize();
+                          auto list=ui::ListView::create();list->setContentSize(Size(sz.height*.94f,sz.height*.68f));list->setAnchorPoint(Vec2(.5f,0));list->setPosition(sz.width/2,sz.height*.15f);list->setScrollBarEnabled(false);panel->addChild(list,2);
+                          const char* promos[]={"promo_boom-hd.png","promo_mu-hd.png","promo_mm-hd.png"};
+                          for(auto file:promos){auto sp=Sprite::create(file);if(!sp)continue;auto row=ui::Layout::create();float w=sz.height*.94f,h=w*sp->getContentSize().height/std::max(1.f,sp->getContentSize().width);row->setContentSize(Size(w,h));auto m=Menu::create();m->setPosition(Vec2::ZERO);row->addChild(m);auto item=MenuItemSpriteExtra::create(sp,[](Node*){Application::getInstance()->openURL("https://www.robtopgames.com/");});if(item){item->setScale(w/std::max(1.f,sp->getContentSize().width));item->setPosition(w/2,h/2);m->addChild(item);}list->pushBackCustomItem(row);}'''+s[i+len(needle):]
+          p.write_text(s)
+          # Character Select: original gray background, floor, original hints, locked rewards and two color rows.
+          p=Path('Source/GarageLayer.cpp')
+          s=p.read_text()
+          s='#include "base/UserDefault.h"\\n#include "AlertLayer.h"\\n'+s
+          s=s.replace('GameToolbox::createBG(this, {40, 110, 255});','''GameToolbox::createBG(this, {165,165,165});
+                  GameToolbox::createCorners(this,true,false,true,true);
+                  auto floor=LayerColor::create(Color4B(22,22,22,255),size.width,size.height*.28f);addChild(floor,0);
+                  if(auto line=Sprite::createWithSpriteFrameName("floorLine_001.png")){line->setPosition(size.width/2,size.height*.53f);line->setScaleX(size.height*1.34f/std::max(1.f,line->getContentSize().width));addChild(line,1);}
+                  if(auto hint=Sprite::createWithSpriteFrameName("GJ_nameTxt_001.png")){hint->setPosition(size.width/2-size.height*.39f,size.height*.90f);hint->setScale(.65f);addChild(hint,1);}
+                  if(auto hint=Sprite::createWithSpriteFrameName("GJ_unlockTxt_001.png")){hint->setPosition(size.width/2+size.height*.53f,size.height*.48f);hint->setScale(.65f);addChild(hint,1);}
+                  auto cubeUnlocked=[](int i){if(i<=4)return true;if(i<=11){std::string key="legacyComplete"+std::to_string(i-4);return UserDefault::getInstance()->getBoolForKey(key.c_str(),false);}return i==12?UserDefault::getInstance()->getIntegerForKey("legacyOnlineCompleted",0)>=10:UserDefault::getInstance()->getBoolForKey("legacyRated",false);};
+                  auto colorUnlocked=[](int i,int row){if(i<4)return true;auto u=UserDefault::getInstance();if(row==0){if(i<11){auto key="legacyPractice"+std::to_string(i-3);return u->getIntegerForKey(key.c_str(),0)>=100;}return u->getIntegerForKey("legacyOnlineCompleted",0)>0;}if(i==4)return u->getBoolForKey("legacyMoreGames",false);if(i==5||i==11)return u->getIntegerForKey("legacyJumps",0)>=(i==5?1000:10000);if(i==6||i==7)return u->getIntegerForKey("legacyAttempts",0)>=(i==6?100:500);return false;};''',1)
+          s=s.replace('auto back = MenuItemSpriteExtra::create("GJ_arrow_01_001.png",','auto back = MenuItemSpriteExtra::create("GJ_arrow_03_001.png",',1)
+          s=s.replace('size.height*.73f','size.height*.61f').replace('preview->setScale(1.7f);','preview->setScale(size.height*.15f/std::max(1.f,preview->getContentSize().height));')
+          s=s.replace('size.height*.91f','size.height*.88f').replace('size.height*.49f','size.height*.39f')
+          s=s.replace('std::min(34.f, (size.width-55.f)/13.f)','std::min(size.height*.115f,(size.width-55.f)/13.f)')
+          s=s.replace('size.height*.23f','size.height*.17f').replace('std::min(size.width-44.f, 500.f)','std::min(size.width-44.f,size.height*1.52f)')
+          s=s.replace('colorPanel->setOpacity(130);','colorPanel->setVisible(false);',1)
+          s=s.replace('size.height*(row==0?.24f:.135f)','size.height*(row==0?.205f:.09f)')
+          s=s.replace('std::min(23.f,(size.width-100.f)/12.f)','std::min(size.height*.114f,(size.width-50.f)/12.f)')
+          s=s.replace('if(caption) { caption->setScale(.42f);','if(caption) { caption->setVisible(false);caption->setScale(.42f);',1)
+          s=s.replace('gm->_selectedCube=i;','''if(!cubeUnlocked(i)){const char* levels[]={"Stereo Madness","Back On Track","Polargeist","Dry Out","Base After Base","Cant Let Go","Jumper"};AlertLayer::create("Locked",i<=11?std::string("Complete ")+levels[i-5]+" in Normal mode to unlock this icon!":std::string("Complete the associated achievement to unlock this icon!"))->show();return;}
+                          gm->_selectedCube=i;''',1)
+          s=s.replace('[gm,preview,detail,marker,i,size,spacing]','[gm,preview,detail,marker,i,size,spacing,cubeUnlocked]',1)
+          s=s.replace('menu->addChild(item);\\n                      }','''menu->addChild(item);
+                          if(!cubeUnlocked(i)){auto lock=Sprite::createWithSpriteFrameName("GJ_lock_001.png");if(lock){lock->setPosition(item->getContentSize()/2);lock->setScale(.8f);item->addChild(lock,5);}}
+                      }''',1)
+          s=s.replace('[gm,preview,detail,selection,decode,row,rgb,x,y]','[gm,preview,detail,selection,decode,row,rgb,x,y,i,colorUnlocked]',1)
+          s=s.replace('if(row==0) {gm->_legacyColor1=rgb;','if(!colorUnlocked(i,row)){AlertLayer::create("Locked","Complete the associated achievement to unlock this color!")->show();return;}if(row==0) {gm->_legacyColor1=rgb;',1)
+          s=s.replace('if(item) {item->setPosition(x,y);menu->addChild(item);}','''if(item) {item->setPosition(x,y);menu->addChild(item);if(!colorUnlocked(i,row)){auto lock=Sprite::createWithSpriteFrameName("GJ_lockGray_001.png");if(lock){lock->setPosition(item->getContentSize()/2);lock->setScale(.75f);item->addChild(lock,4);}}}''',1)
+          p.write_text(s)
+          # Editor: use genuine gray grid background, original gray build buttons and cyan arrows.
+          p=Path('Source/CreatorLayer.cpp')
+          s=p.read_text()
+          s=s.replace('GameToolbox::createBG(this,Color3B(40,62,255));','''GameToolbox::createBG(this,Color3B(155,155,155));
+                  if(auto bg=Sprite::create("game_bg_01_001-hd.png")){float sc=sz.height*1.45f/std::max(1.f,bg->getContentSize().height);float width=bg->getContentSize().width*sc;for(int j=0;j<int(sz.width/width)+2;++j){auto tile=Sprite::create("game_bg_01_001-hd.png");if(tile){tile->setAnchorPoint(Vec2::ZERO);tile->setPosition(j*width,0);tile->setScale(sc);tile->setColor(Color3B(155,155,155));addChild(tile,0);}}}''',1)
+          s=s.replace('{1,2,3,4,5,6,7,8,39},\\n                          {9,40,35,36,10,11,12,13,15,16},','{1,2,3,4,5,6,7,8,39,9,40,35},\\n                          {36,10,11,12,13,15,16},')
+          s=s.replace('int cols=5;','int cols=6;',1)
+          s=s.replace('float spacing=std::min(42.f,(sz.width-155.f)/5.f);','float spacing=std::min(sz.height*.125f,(sz.width-170.f)/7.f);',1)
+          s=s.replace('float left=sz.width/2-2*spacing;','float left=sz.width/2-2.5f*spacing;',1)
+          s=s.replace('ButtonSprite::create(sp,30,30,30,1.f,false,"GJ_button_01-hd.png",false)','ButtonSprite::create(sp,30,30,30,1.f,false,"GJ_button_04-hd.png",false)',1)
+          s=s.replace('if(id==selectedID) item->setColor(Color3B(125,255,125));','if(id==selectedID) item->setColor(Color3B(220,220,220));',1)
+          s=s.replace('icon(palette,"GJ_arrow_03_001.png",sz.width/2-3.5f*spacing','icon(palette,"GJ_arrow_02_001.png",sz.width/2-3.5f*spacing',1).replace('icon(palette,"GJ_arrow_03_001.png",sz.width/2+3.5f*spacing','icon(palette,"GJ_arrow_02_001.png",sz.width/2+3.5f*spacing',1)
+          s=s.replace('auto pageLabel=Label::createWithBMFont("bigFont-hd.fnt",std::to_string(page+1)+"/4");','auto pageLabel=Label::createWithBMFont("bigFont-hd.fnt","");for(int i=0;i<4;i++){auto d=DrawNode::create();d->drawDot(Vec2(sz.width/2+(i-1.5f)*16,4),3.5f,i==page?Color4F::WHITE:Color4F(.55f,.55f,.55f,1));palette->addChild(d);}',1)
+          s=s.replace('icon(tools,"edit_zoomInBtn_001.png",105,sz.height-25,.75f,[this](Node*){zoom=std::min(1.5f,zoom+.15f);redraw();});','',1)
+          s=s.replace('icon(tools,"edit_zoomOutBtn_001.png",143,sz.height-25,.75f,[this](Node*){zoom=std::max(.45f,zoom-.15f);redraw();});','',1)
+          a=s.index('auto sw=icon(palette,"edit_swipeBtn_001.png"')
+          b=s.index('selected=-1;redraw();});',a)+len('selected=-1;redraw();});')
+          s=s[:a]+s[b:]
+          s=s.replace('palette->removeAllChildren();','''palette->removeAllChildren();
+                  auto control=[this](const char* sprite,float x,float y,const std::function<void(Node*)>& fn){
+                      auto sp=Sprite::createWithSpriteFrameName(sprite);if(!sp)return;
+                      auto btn=ButtonSprite::create(sp,30,30,30,1.f,false,"GJ_button_01-hd.png",false);
+                      if(!btn)return;auto item=MenuItemSpriteExtra::create(btn,fn);if(item){item->setPosition(x,y);item->setScale(1.f);palette->addChild(item);}
+                  };
+                  control("edit_swipeBtn_001.png",sz.width-70,66,[this](Node*){swipe=!swipe;rebuildPalette();});
+                  control("edit_deselectBtn_001.png",sz.width-70,23,[this](Node*){selected=-1;redraw();});
+                  control("edit_zoomInBtn_001.png",sz.width-25,66,[this](Node*){zoom=std::min(1.5f,zoom+.15f);redraw();});
+                  control("edit_zoomOutBtn_001.png",sz.width-25,23,[this](Node*){zoom=std::max(.45f,zoom-.15f);redraw();});''',1)
+          s=s.replace('slider->setPosition(Vec2(sz.width/2+20,sz.height-25));','slider->setPosition(Vec2(sz.width/2,sz.height-25));',1)
+          # Original color/song layout with working swatches; use original picker atlas in next isolated step.
+          a=s.index('void songSettings() {')
+          b=s.index('void play() {',a)
+          t=s[a:b]
+          t=t.replace('auto panel=ui::Scale9Sprite::create("GJ_square01-hd.png");','auto panel=ui::Scale9Sprite::create("square02_001-hd.png");')
+          t=t.replace('panel->setContentSize(Size(300,220));','panel->setContentSize(Size(sz.height*.94f,sz.height*.94f));panel->setColor(Color3B(0,0,0));panel->setOpacity(185);')
+          t=t.replace('sz.height*.75f','sz.height*.36f').replace('sz.height*.55f','sz.height*.24f').replace('sz.height*.31f','sz.height*.12f')
+          t=t.replace('auto m=Menu::create();m->setPosition(Vec2::ZERO);overlay->addChild(m,3);','''auto m=Menu::create();m->setPosition(Vec2::ZERO);overlay->addChild(m,3);
+                  auto top=Label::createWithBMFont("goldFont-hd.fnt","Select Color:");if(top){top->setPosition(sz.width/2,sz.height*.84f);overlay->addChild(top,2);}
+                  for(int row=0;row<2;row++){float x=sz.width/2+(row?1:-1)*sz.height*.22f;auto label=Label::createWithBMFont("bigFont-hd.fnt",row?"Ground:":"BG:");if(label){label->setPosition(x,sz.height*.69f);label->setScale(.65f);overlay->addChild(label,2);}auto sw=Sprite::create("square.png");if(sw){sw->setColor(row?Color3B(0,102,255):Color3B(40,125,255));sw->setPosition(x,sz.height*.54f);sw->setScale(sz.height*.095f/std::max(1.f,sw->getContentSize().width));overlay->addChild(sw,2);}}
+                  ''')
+          s=s[:a]+t+s[b:]
+          p.write_text(s)
+          # Level menu: original top ornament, eight page indicators and direct floor sprite tint.
+          p=Path('Source/LevelSelectLayer.cpp')
+          s=p.read_text()
+          s=s.replace('for(auto child:_ground->getChildren()){if(auto sprite=dynamic_cast<Sprite*>(child)){sprite->setColor(legacyColors[first]);break;}}','_ground->_sprite->setColor(legacyColors[first]);')
+          s=s.replace('for(auto child:_ground->getChildren()){if(auto sprite=dynamic_cast<Sprite*>(child)){sprite->setColor(c);break;}}','_ground->_sprite->setColor(c);')
+          s=s.replace('addChild(_bsl);','''addChild(_bsl);
+              if(!FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png")){
+                  if(auto bar=Sprite::createWithSpriteFrameName("GJ_topBar_001.png")){bar->setPosition(winSize.width/2,winSize.height);bar->setScale(winSize.height*.94f/std::max(1.f,bar->getContentSize().width));addChild(bar,6);}
+                  auto dots=DrawNode::create();addChild(dots,6);dots->schedule([this,dots,winSize](float){dots->clear();for(int i=0;i<_bsl->_totalPages;i++)dots->drawDot(Vec2(winSize.width/2+(i-(_bsl->_totalPages-1)*.5f)*winSize.height*.05f,winSize.height*.04f),winSize.height*.0105f,i==_bsl->_currentPage?Color4F::WHITE:Color4F(.6f,.6f,.6f,1));},"legacy-dots");
+              }''',1)
+          s='#include "2d/DrawNode.h"\\n'+s
+          p.write_text(s)
+          # Pause: real saved progress, original title and original pause art; do not fake practice behavior.
+          p=Path('Source/UILayer.cpp')
+          s=p.read_text()
+          s='#include "GJGameLevel.h"\\n#include "ui/UIScale9Sprite.h"\\n#include "base/UserDefault.h"\\n#include "AlertLayer.h"\\n'+s
+          s=s.replace('ax::Color4B(0,0,0,185), size.width, size.height','ax::Color4B(0,0,0,100), size.width, size.height',1)
+          s=s.replace('if (auto title = ax::Label::createWithBMFont("bigFont-hd.fnt", "Paused"))','''auto panel=ax::ui::Scale9Sprite::create("square02_001-hd.png");
+              if(panel){panel->setContentSize(ax::Size(size.width-size.height*.07f,size.height*.93f));panel->setPosition(size.width/2,size.height/2);panel->setColor(ax::Color3B(0,0,0));panel->setOpacity(175);shade->addChild(panel);}
+              auto level=pl->getLevel();
+              if (auto title = ax::Label::createWithBMFont("bigFont-hd.fnt", level?level->_levelName:"Paused"))''',1)
+          s=s.replace('title->setPosition(size.width/2, size.height*.77f);','title->setPosition(size.width/2,size.height*.89f);',1)
+          needle='auto menu = ax::Menu::create();'
+          a=s.index(needle,s.index('void UILayer::showPause()'))
+          s=s[:a]+'''for(int i=0;i<2;++i){
+                  float y=size.height*(i?.56f:.72f);float pct=level?(i?level->_practicePercent:level->_normalPercent):0;
+                  auto bar=ax::Sprite::create("GJ_progressBar_001.png");if(bar){bar->setColor(ax::Color3B(0,0,0));bar->setOpacity(160);bar->setPosition(size.width/2,y);bar->setScaleX(size.height*1.05f/std::max(1.f,bar->getContentSize().width));bar->setScaleY(size.height*.057f/std::max(1.f,bar->getContentSize().height));shade->addChild(bar);if(pct>0){auto fill=ax::Sprite::create("GJ_progressBar_001.png");if(fill){fill->setAnchorPoint(ax::Vec2(0,.5f));fill->setPosition(0,bar->getContentSize().height/2);fill->setColor(ax::Color3B(0,255,0));fill->setScaleX(pct/100.f);bar->addChild(fill);}}}
+                  auto txt=ax::Label::createWithBMFont("bigFont-hd.fnt",i?"Practice Mode":"Normal Mode");if(txt){txt->setPosition(size.width/2,y+size.height*.065f);txt->setScale(.55f);shade->addChild(txt);}
+                  auto value=ax::Label::createWithBMFont("bigFont-hd.fnt",std::to_string(int(pct))+"%");if(value){value->setPosition(size.width/2,y);value->setScale(.55f);shade->addChild(value,3);}
+              }
+              '''+s[a:]
+          # Actual music / sound settings; practice remains a separate implementation task.
+          a=s.index('void UILayer::dismissPause()')
+          b=s.rfind('}',0,a)
+          s=s[:b]+'''    auto u=ax::UserDefault::getInstance();
+              const char* on[]={"GJ_musicOnBtn_001.png","GJ_fxOnBtn_001.png","GJ_autoOnBtn_001.png"};
+              const char* off[]={"GJ_musicOffBtn_001.png","GJ_fxOffBtn_001.png","GJ_autoOffBtn_001.png"};
+              const char* keys[]={"legacyMusicMuted","legacyEffectsDisabled","legacyAutoDisabled"};
+              for(int i=0;i<3;i++){auto sp=ax::Sprite::createWithSpriteFrameName(u->getBoolForKey(keys[i],false)?off[i]:on[i]);if(!sp)continue;auto key=keys[i];auto yes=on[i];auto no=off[i];auto item=MenuItemSpriteExtra::create(sp,[u,sp,key,yes,no](ax::Node*){bool v=!u->getBoolForKey(key,false);u->setBoolForKey(key,v);u->flush();sp->setSpriteFrame(v?no:yes);});if(item){item->setPosition(size.width/2+(i-1.5f)*size.height*.15f,size.height*.115f);item->setScale(size.height*.115f/std::max(1.f,item->getContentSize().height));menu->addChild(item);}}
+              auto help=MenuItemSpriteExtra::create("GJ_helpBtn_001.png",[](ax::Node*){AlertLayer::create("How to Play","Tap to jump. Hold to keep jumping.")->show();});
+              if(help){help->setPosition(size.width/2+size.height*.225f,size.height*.115f);help->setScale(size.height*.115f/std::max(1.f,help->getContentSize().height));menu->addChild(help);}
+          '''+s[b:]
+          p.write_text(s)
           for p in Path('Source').rglob('*.cpp'):
               if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
                   print('Remaining ImGui include:', p)
