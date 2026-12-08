@@ -2077,7 +2077,7 @@ jobs:
               if(next){next->setPosition(sz.width/2+w*.38f,h*.25f);next->setScale(.75f);m->addChild(next);}
           }
           '''
-          s=replace_required(s,'USING_NS_AX;','USING_NS_AX;\\n'+helper)
+          s=replace_required(s,'USING_NS_AX;','USING_NS_AX;\n'+helper)
           # The original 16:9 layout uses logical height, not the full ultrawide width.
           s=replace_required(s,'size.width*.195f','size.height*.345f')
           s=replace_required(s,'size.width*.195f','size.height*.345f')
@@ -2127,7 +2127,7 @@ jobs:
           t=t.replace('t->setPosition(12,34);','t->setPosition(sz.height*.20f,sz.height*.19f);')
           start=t.index('auto d=Label::');end=t.index('list->pushBackCustomItem(row);',start)
           t=t[:start]+'''auto d=Label::createWithBMFont("chatFont-hd.fnt",desc[i]);
-                              if(d){d->setAnchorPoint(Vec2(0,.5f));d->setScale(.75f);d->setMaxLineWidth(row->getContentSize().width-sz.height*.23f);d->setPosition(sz.height*.20f,sz.height*.09f);row->addChild(d);}
+                              if(d){d->setAnchorPoint(Vec2(0,.5f));d->setScale(.75f);d->setScale(std::min(.75f,(row->getContentSize().width-sz.height*.23f)/std::max(1.f,d->getContentSize().width)));d->setPosition(sz.height*.20f,sz.height*.09f);row->addChild(d);}
                               const int rewards[]={5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,6,12,7,8,9,10,11,5};
                               const int cols[]={0x7dff00,0x00ff00,0x00ff7d,0x00ffff,0x007dff,0x0000ff,0x7d00ff,0xff00ff,0xff007d,0xff0000,0xff7d00,0xffff00};
                               bool cube=(i<14&&i%2)||i==15||i==16;int r=rewards[i];
@@ -2158,7 +2158,7 @@ jobs:
           # Character Select: original gray background, floor, original hints, locked rewards and two color rows.
           p=Path('Source/GarageLayer.cpp')
           s=p.read_text()
-          s='#include "base/UserDefault.h"\\n#include "AlertLayer.h"\\n'+s
+          s='#include "base/UserDefault.h"\n#include "AlertLayer.h"\n'+s
           s=s.replace('GameToolbox::createBG(this, {40, 110, 255});','''GameToolbox::createBG(this, {165,165,165});
                   GameToolbox::createCorners(this,true,false,true,true);
                   auto floor=LayerColor::create(Color4B(22,22,22,255),size.width,size.height*.28f);addChild(floor,0);
@@ -2179,7 +2179,7 @@ jobs:
           s=s.replace('gm->_selectedCube=i;','''if(!cubeUnlocked(i)){const char* levels[]={"Stereo Madness","Back On Track","Polargeist","Dry Out","Base After Base","Cant Let Go","Jumper"};AlertLayer::create("Locked",i<=11?std::string("Complete ")+levels[i-5]+" in Normal mode to unlock this icon!":std::string("Complete the associated achievement to unlock this icon!"))->show();return;}
                           gm->_selectedCube=i;''',1)
           s=s.replace('[gm,preview,detail,marker,i,size,spacing]','[gm,preview,detail,marker,i,size,spacing,cubeUnlocked]',1)
-          s=s.replace('menu->addChild(item);\\n                      }','''menu->addChild(item);
+          s=s.replace('menu->addChild(item);\n                      }','''menu->addChild(item);
                           if(!cubeUnlocked(i)){auto lock=Sprite::createWithSpriteFrameName("GJ_lock_001.png");if(lock){lock->setPosition(item->getContentSize()/2);lock->setScale(.8f);item->addChild(lock,5);}}
                       }''',1)
           s=s.replace('[gm,preview,detail,selection,decode,row,rgb,x,y]','[gm,preview,detail,selection,decode,row,rgb,x,y,i,colorUnlocked]',1)
@@ -2191,7 +2191,7 @@ jobs:
           s=p.read_text()
           s=s.replace('GameToolbox::createBG(this,Color3B(40,62,255));','''GameToolbox::createBG(this,Color3B(155,155,155));
                   if(auto bg=Sprite::create("game_bg_01_001-hd.png")){float sc=sz.height*1.45f/std::max(1.f,bg->getContentSize().height);float width=bg->getContentSize().width*sc;for(int j=0;j<int(sz.width/width)+2;++j){auto tile=Sprite::create("game_bg_01_001-hd.png");if(tile){tile->setAnchorPoint(Vec2::ZERO);tile->setPosition(j*width,0);tile->setScale(sc);tile->setColor(Color3B(155,155,155));addChild(tile,0);}}}''',1)
-          s=s.replace('{1,2,3,4,5,6,7,8,39},\\n                          {9,40,35,36,10,11,12,13,15,16},','{1,2,3,4,5,6,7,8,39,9,40,35},\\n                          {36,10,11,12,13,15,16},')
+          s=re.sub(r'\{1,2,3,4,5,6,7,8,39\},\s*\{9,40,35,36,10,11,12,13,15,16\},','{1,2,3,4,5,6,7,8,39,9,40,35},\n            {36,10,11,12,13,15,16},',s,count=1)
           s=s.replace('int cols=5;','int cols=6;',1)
           s=s.replace('float spacing=std::min(42.f,(sz.width-155.f)/5.f);','float spacing=std::min(sz.height*.125f,(sz.width-170.f)/7.f);',1)
           s=s.replace('float left=sz.width/2-2*spacing;','float left=sz.width/2-2.5f*spacing;',1)
@@ -2238,12 +2238,12 @@ jobs:
                   if(auto bar=Sprite::createWithSpriteFrameName("GJ_topBar_001.png")){bar->setPosition(winSize.width/2,winSize.height);bar->setScale(winSize.height*.94f/std::max(1.f,bar->getContentSize().width));addChild(bar,6);}
                   auto dots=DrawNode::create();addChild(dots,6);dots->schedule([this,dots,winSize](float){dots->clear();for(int i=0;i<_bsl->_totalPages;i++)dots->drawDot(Vec2(winSize.width/2+(i-(_bsl->_totalPages-1)*.5f)*winSize.height*.05f,winSize.height*.04f),winSize.height*.0105f,i==_bsl->_currentPage?Color4F::WHITE:Color4F(.6f,.6f,.6f,1));},"legacy-dots");
               }''',1)
-          s='#include "2d/DrawNode.h"\\n'+s
+          s='#include "2d/DrawNode.h"\n'+s
           p.write_text(s)
           # Pause: real saved progress, original title and original pause art; do not fake practice behavior.
           p=Path('Source/UILayer.cpp')
           s=p.read_text()
-          s='#include "GJGameLevel.h"\\n#include "ui/UIScale9Sprite.h"\\n#include "base/UserDefault.h"\\n#include "AlertLayer.h"\\n'+s
+          s='#include "GJGameLevel.h"\n#include "ui/UIScale9Sprite.h"\n#include "base/UserDefault.h"\n#include "AlertLayer.h"\n'+s
           s=s.replace('ax::Color4B(0,0,0,185), size.width, size.height','ax::Color4B(0,0,0,100), size.width, size.height',1)
           s=s.replace('if (auto title = ax::Label::createWithBMFont("bigFont-hd.fnt", "Paused"))','''auto panel=ax::ui::Scale9Sprite::create("square02_001-hd.png");
               if(panel){panel->setContentSize(ax::Size(size.width-size.height*.07f,size.height*.93f));panel->setPosition(size.width/2,size.height/2);panel->setColor(ax::Color3B(0,0,0));panel->setOpacity(175);shade->addChild(panel);}
