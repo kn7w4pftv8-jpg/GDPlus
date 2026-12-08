@@ -1872,6 +1872,25 @@ jobs:
           s=replace_required(s,'button("Search",sz.width/2+115,sz.height-63,[this](Node*){page=0;search();});','''auto find=MenuItemSpriteExtra::create("GJ_searchBtn_001.png",[this](Node*){page=0;search();});
                       if(find){find->setScale(.65f);find->setPosition(sz.width/2+125,sz.height-65);menu->addChild(find);}''')
           p.write_text(s)
+          # Build 31: disable the non-1.0 bonus icon and migrate saved selections.
+          p=Path('Source/GarageLayer.cpp')
+          s=p.read_text()
+          a=s.index('bool bonusAvailable =')
+          b=s.index('int selected =',a)
+          s=s[:a]+'''bool bonusAvailable = false;
+                  if(gm->_selectedCube<1 || gm->_selectedCube>13){gm->_selectedCube=1;gm->save();}
+                  '''+s[b:]
+          p.write_text(s)
+          p=Path('Source/PlayerObject.cpp')
+          s=p.read_text()
+          a=s.index('if (playerFrame == 90 &&')
+          b=s.index('frame = 90;',a)+len('frame = 90;')
+          s=s[:a]+s[b:]
+          p.write_text(s)
+          p=Path('Source/PlayLayer.cpp')
+          s=p.read_text()
+          s=s.replace('(GameManager::getInstance()->_selectedCube == 90 ? 90 : std::max(1, std::min(13, GameManager::getInstance()->_selectedCube)))','std::max(1, std::min(13, GameManager::getInstance()->_selectedCube))')
+          p.write_text(s)
           for p in Path('Source').rglob('*.cpp'):
               if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
                   print('Remaining ImGui include:', p)
@@ -1909,18 +1928,3 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Fetch optional bonus cube frames separately
-        run: |
-          set -euo pipefail
-          mkdir -p bonus-frames
-          BASE="https://raw.githubusercontent.com/GD-Community-Hub/Assets/afb4426aaeac66f8042bba817f770aa5a15bca01/files/Original/GJ_GameSheet02-uhd"
-          curl --fail --location --retry 3 "$BASE/player_90_001.png" -o bonus-frames/player_90_001.png
-          curl --fail --location --retry 3 "$BASE/player_90_2_001.png" -o bonus-frames/player_90_2_001.png
-          test "$(git hash-object bonus-frames/player_90_001.png)" = d93500b73ad1622ba758025cc2078fdbbff05217
-          test "$(git hash-object bonus-frames/player_90_2_001.png)" = 93fa86127e1ad8330c5c778febffff1935a744bf
-      - uses: actions/upload-artifact@v4
-        with:
-          name: GDPlus-optional-bonus-cube
-          path: bonus-frames/*.png
-          if-no-files-found: error
-          retention-days: 7
