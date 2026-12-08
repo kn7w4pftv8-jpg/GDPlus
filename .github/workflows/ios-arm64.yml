@@ -1978,6 +1978,12 @@ jobs:
                               auto name=Label::createWithBMFont("bigFont-hd.fnt","Unnamed 0");''')
           s=replace_required(s,'scene->addChild(name);','scene->addChild(name,2);')
           p.write_text(s)
+          # Build 34: keep the original background at native logical scale and anchor branding.
+          p=Path('Source/MenuLayer.cpp')
+          s=p.read_text()
+          s=replace_required(s,'float scale = size.height / bg->getContentSize().height;','float scale = std::max(1.f,size.height / bg->getContentSize().height);')
+          s=replace_required(s,'brand->setPosition(44,17);brand->setScale(.85f);addChild(brand,4);','brand->setAnchorPoint(Vec2(0,0));brand->setPosition(12,12);brand->setScale(.85f);addChild(brand,4);')
+          p.write_text(s)
           for p in Path('Source').rglob('*.cpp'):
               if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
                   print('Remaining ImGui include:', p)
