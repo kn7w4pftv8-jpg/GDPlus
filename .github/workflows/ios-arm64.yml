@@ -1830,6 +1830,48 @@ jobs:
           s=replace_required(s,'auto sw=icon(palette,"edit_swipeBtn_001.png",sz.width-32,65,.8f','auto sw=icon(palette,"edit_swipeBtn_001.png",sz.width-32,65,1.f')
           s=replace_required(s,'icon(palette,"edit_deselectBtn_001.png",sz.width-32,25,.8f','icon(palette,"edit_deselectBtn_001.png",sz.width-32,25,1.f')
           p.write_text(s)
+          # Build 30: use verified original 1.0 atlas frames for settings and list chrome.
+          p=Path('Source/MenuLayer.cpp')
+          s=p.read_text()
+          a=s.index('auto panel=ui::Scale9Sprite::create("GJ_square01-hd.png");',s.index('auto settings = Scene::create();'))
+          b=s.index('Director::getInstance()->pushScene(settings);',a)
+          s=s[:a]+'''auto u=UserDefault::getInstance();
+                  auto addToggle=[&](const char* on,const char* off,const char* key,float x,float y,bool audio){
+                      bool muted=u->getBoolForKey(key,false);
+                      auto sprite=Sprite::createWithSpriteFrameName(muted?off:on);
+                      if(!sprite)return;
+                      auto item=MenuItemSpriteExtra::create(sprite,[u,sprite,on,off,key,audio](Node*){
+                          bool state=!u->getBoolForKey(key,false);
+                          u->setBoolForKey(key,state);u->flush();
+                          sprite->setSpriteFrame(state?off:on);
+                          if(audio){if(state)AudioEngine::pauseAll();else AudioEngine::resumeAll();}
+                      });
+                      if(item){item->setPosition(x,y);controls->addChild(item);}
+                  };
+                  addToggle("GJ_musicOnBtn_001.png","GJ_musicOffBtn_001.png","legacyMusicMuted",sz.width/2-75,sz.height*.56f,true);
+                  addToggle("GJ_audioOnBtn_001.png","GJ_audioOffBtn_001.png","legacySoundMuted",sz.width/2,sz.height*.56f,false);
+                  addToggle("GJ_BPMOnBtn_001.png","GJ_BPMOffBtn_001.png","legacyBPMDisabled",sz.width/2+75,sz.height*.56f,false);
+                  addToggle("GJ_fxOnBtn_001.png","GJ_fxOffBtn_001.png","legacyEffectsDisabled",sz.width/2-75,sz.height*.33f,false);
+                  auto help=MenuItemSpriteExtra::create("GJ_helpBtn_001.png",[](Node*){
+                      AlertLayer::create("Help","Tap to jump. Hold to continue jumping.")->show();
+                  });
+                  if(help){help->setPosition(sz.width/2+75,sz.height*.33f);controls->addChild(help);}
+                  '''+s[b:]
+          # Use original achievement table art and original lock sprite rather than plain status alone.
+          needle='list->pushBackCustomItem(row);'
+          pos=s.index(needle,s.index('const char* titles[]={"Stereo Bump"'))
+          s=s[:pos]+'''if(!done){
+                                  auto lock=Sprite::createWithSpriteFrameName("GJ_lockGray_001.png");
+                                  if(lock){lock->setScale(.55f);lock->setPosition(row->getContentSize().width-18,15);row->addChild(lock);}
+                              }
+                              '''+s[pos:]
+          p.write_text(s)
+          p=Path('Source/CreatorLayer.cpp')
+          s=p.read_text()
+          # Restore original search button atlas art instead of a generated text button.
+          s=replace_required(s,'button("Search",sz.width/2+115,sz.height-63,[this](Node*){page=0;search();});','''auto find=MenuItemSpriteExtra::create("GJ_searchBtn_001.png",[this](Node*){page=0;search();});
+                      if(find){find->setScale(.65f);find->setPosition(sz.width/2+125,sz.height-65);menu->addChild(find);}''')
+          p.write_text(s)
           for p in Path('Source').rglob('*.cpp'):
               if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
                   print('Remaining ImGui include:', p)
