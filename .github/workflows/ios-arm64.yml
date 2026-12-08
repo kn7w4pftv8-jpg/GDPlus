@@ -1941,6 +1941,43 @@ jobs:
           s=replace_required(s,'item->setPosition(winSize.width/2+(i%2==0?-65.f:65.f),winSize.height*(i<2?.61f:.30f));','''item->setPosition(winSize.width/2+(i-1.5f)*std::min(112.f,(winSize.width-80.f)/4.f),winSize.height*.49f);
                           item->setScale(std::min(1.12f,(winSize.width-80.f)/4.f/std::max(1.f,icon->getContentSize().width)));''')
           p.write_text(s)
+          # Build 33: fix floor color at the sprite level and restore more atlas-backed UI.
+          p=Path('Source/LevelSelectLayer.cpp')
+          s=p.read_text()
+          s=replace_required(s,'_ground->setColor(legacyColors[first]);','for(auto child:_ground->getChildren()){if(auto sprite=dynamic_cast<Sprite*>(child)){sprite->setColor(legacyColors[first]);break;}}')
+          s=replace_required(s,'_background->setColor(c);_ground->setColor(c);','_background->setColor(c);for(auto child:_ground->getChildren()){if(auto sprite=dynamic_cast<Sprite*>(child)){sprite->setColor(c);break;}}')
+          p.write_text(s)
+          p=Path('Source/MenuLayer.cpp')
+          s=p.read_text()
+          anchor2='addLegacyBottom("GJ_achBtn_001.png"'
+          i=s.index(anchor2)
+          s=s[:i]+'''if(auto brand=Sprite::createWithSpriteFrameName("robtoplogo_small.png")){
+                          brand->setPosition(44,17);brand->setScale(.85f);addChild(brand,4);
+                      }
+                      '''+s[i:]
+          # Restore automatic checkpoint toggle from original atlas.
+          needle='addToggle("GJ_fxOnBtn_001.png","GJ_fxOffBtn_001.png","legacyEffectsDisabled",sz.width/2-75,sz.height*.33f,false);'
+          s=replace_required(s,needle,needle+'''
+                      addToggle("GJ_autoOnBtn_001.png","GJ_autoOffBtn_001.png","legacyAutoDisabled",sz.width/2,sz.height*.33f,false);''')
+          p.write_text(s)
+          p=Path('Source/GarageLayer.cpp')
+          s=p.read_text()
+          s=replace_required(s,'Label::createWithBMFont("goldFont-hd.fnt", "Icon Kit")','Label::createWithBMFont("goldFont-hd.fnt", "Character Select")')
+          p.write_text(s)
+          p=Path('Source/CreatorLayer.cpp')
+          s=p.read_text()
+          # Use compact original green text-button artwork for query submission, not the workshop tile.
+          a=s.index('auto find=MenuItemSpriteExtra::create("GJ_searchBtn_001.png"')
+          b=s.index('menu->addChild(find);}',a)+len('menu->addChild(find);}')
+          s=s[:a]+'''button("Search",sz.width/2+115,sz.height-63,[this](Node*){page=0;search();});'''+s[b:]
+          # Distinguish local level list from a single unframed editor shortcut.
+          needle='auto name=Label::createWithBMFont("bigFont-hd.fnt","Unnamed 0");'
+          s=replace_required(s,needle,'''auto frame=ui::Scale9Sprite::create("GJ_square01-hd.png");
+                              if(frame){frame->setContentSize(Size(std::min(420.f,sz.width-100.f),150));frame->setPosition(sz.width/2,sz.height/2);scene->addChild(frame,0);}
+                              m->setLocalZOrder(3);
+                              auto name=Label::createWithBMFont("bigFont-hd.fnt","Unnamed 0");''')
+          s=replace_required(s,'scene->addChild(name);','scene->addChild(name,2);')
+          p.write_text(s)
           for p in Path('Source').rglob('*.cpp'):
               if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
                   print('Remaining ImGui include:', p)
