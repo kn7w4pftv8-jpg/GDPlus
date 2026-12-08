@@ -1730,6 +1730,56 @@ jobs:
           s=p.read_text()
           s=s.replace('fmt::format("{:.3}", level->_practicePercent)','fmt::format("{}%", int(level->_practicePercent))',1)
           p.write_text(s)
+          # Build 28: restore original editor controls and their functional states.
+          p=Path('Source/CreatorLayer.cpp')
+          s=p.read_text()
+          s=replace_required(s,'struct Obj { int id,x,y,r; };','struct Obj { int id,x,y,r; bool fx=false,fy=false; };')
+          s=replace_required(s,'while(in>>o.id>>o.x>>o.y>>o.r) {','''std::string row;
+                  while(std::getline(in,row)) {
+                      std::istringstream line(row);
+                      o=Obj{};
+                      if(!(line>>o.id>>o.x>>o.y>>o.r)) continue;
+                      line>>o.fx>>o.fy;''')
+          s=replace_required(s,'<<o.r<<"\\n";','<<o.r<<" "<<o.fx<<" "<<o.fy<<"\\n";')
+          s=replace_required(s,'sp->setScale(zoom);','sp->setScale(zoom); sp->setFlippedX(o.fx); sp->setFlippedY(o.fy);')
+          s=replace_required(s,'if(o.id==29||o.id==30) data+=','if(o.fx) data+=",4,1";\n                if(o.fy) data+=",5,1";\n                if(o.id==29||o.id==30) data+=')
+          # Put original full-size mode tabs in a dedicated left-hand column.
+          s=replace_required(s,'27,72,.75f','39,76,.9f')
+          s=replace_required(s,'27,43,.75f','39,47,.9f')
+          s=replace_required(s,'27,14,.75f','39,18,.9f')
+          s=replace_required(s,'float spacing=std::min(42.f,(sz.width-155.f)/5.f);','float spacing=std::min(43.f,(sz.width-185.f)/5.f);')
+          s=replace_required(s,'float left=sz.width/2-2*spacing;','float left=sz.width/2+15-2*spacing;')
+          # Actual edit-mode controls: coarse and fine movement, rotation, flipping.
+          start=s.index('            icon(palette,"edit_leftBtn_001.png"')
+          end=s.index('\n        }\n    }',start)
+          s=s[:start]+'''            float dx=std::min(42.f,(sz.width-105.f)/8.f);
+                      float x=86.f;
+                      icon(palette,"edit_leftBtn_001.png",x,68,.85f,[move](Node*){move(-30,0,0);});
+                      icon(palette,"edit_rightBtn_001.png",x+dx,68,.85f,[move](Node*){move(30,0,0);});
+                      icon(palette,"edit_upBtn_001.png",x+dx*2,68,.85f,[move](Node*){move(0,30,0);});
+                      icon(palette,"edit_downBtn_001.png",x+dx*3,68,.85f,[move](Node*){move(0,-30,0);});
+                      icon(palette,"edit_ccwBtn_001.png",x+dx*4,68,.85f,[move](Node*){move(0,0,-90);});
+                      icon(palette,"edit_cwBtn_001.png",x+dx*5,68,.85f,[move](Node*){move(0,0,90);});
+                      icon(palette,"edit_flipXBtn_001.png",x+dx*6,68,.85f,[this](Node*){if(selected>=0&&selected<int(objects.size())){remember();objects[selected].fx=!objects[selected].fx;redraw();}});
+                      icon(palette,"edit_flipYBtn_001.png",x+dx*7,68,.85f,[this](Node*){if(selected>=0&&selected<int(objects.size())){remember();objects[selected].fy=!objects[selected].fy;redraw();}});
+                      icon(palette,"edit_leftBtn2_001.png",x,25,.85f,[move](Node*){move(-5,0,0);});
+                      icon(palette,"edit_rightBtn2_001.png",x+dx,25,.85f,[move](Node*){move(5,0,0);});
+                      icon(palette,"edit_upBtn2_001.png",x+dx*2,25,.85f,[move](Node*){move(0,5,0);});
+                      icon(palette,"edit_downBtn2_001.png",x+dx*3,25,.85f,[move](Node*){move(0,-5,0);});
+                      icon(palette,"edit_deselectBtn_001.png",x+dx*5,25,.85f,[this](Node*){selected=-1;redraw();});
+                      icon(palette,"GJ_deleteBtn_001.png",x+dx*7,25,.65f,[this](Node*){if(selected>=0&&selected<int(objects.size())){remember();objects.erase(objects.begin()+selected);selected=-1;redraw();}});'''+s[end:]
+          # Fine-moved objects must remain selectable by proximity, not exact grid coordinates.
+          s=replace_required(s,'if(objects[i].x==x&&objects[i].y==y){hit=i;break;}','if(std::abs(objects[i].x-(p.x/zoom+scrollX))<=15 && std::abs(objects[i].y-(p.y-groundY())/zoom)<=15){hit=i;break;}')
+          # Original floor line art instead of a hand-drawn white line.
+          s=replace_required(s,'grid->drawLine(Vec2(0,bottom),Vec2(sz.width,bottom),Color4F::WHITE);','''if(auto line=Sprite::createWithSpriteFrameName("floorLine_001.png")){
+                      line->setPosition(sz.width/2,bottom);
+                      line->setScaleX(sz.width/std::max(1.f,line->getContentSize().width));
+                      world->addChild(line,1);
+                  }''')
+          # Swipe toggle now changes interaction rather than just tinting a button.
+          s=replace_required(s,'if(swiping||std::abs(delta.x)>18) {','if(swiping||std::abs(delta.x)>18||(swipe&&delta.length()>6)) {')
+          s=replace_required(s,'if(swiping||overlay)return;','if(swiping||overlay||swipe)return;')
+          p.write_text(s)
           for p in Path('Source').rglob('*.cpp'):
               if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
                   print('Remaining ImGui include:', p)
