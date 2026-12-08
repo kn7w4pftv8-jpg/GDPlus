@@ -1062,6 +1062,261 @@ jobs:
           pos = s.index(needle,s.index(needle)+len(needle))
           s = s[:pos]+s[pos:].replace(needle,needle+'\n        if (!obj) return false;',1)
           p.write_text(s)
+          # Build 24: independent mobile legacy editor, persistent local draft, dedicated test mode.
+          p = Path('Source/CreatorLayer.cpp')
+          s = p.read_text()
+          s = '#include "GameObject.h"\n#include "UILayer.h"\n#include <algorithm>\n#include <sstream>\n#include <vector>\n' + s
+          anchor = 'Scene* CreatorLayer::scene()'
+          assert anchor in s
+          code = '''
+          namespace {
+          class LegacyMobileEditor final : public Scene {
+              struct Obj { int id,x,y,r; };
+              std::vector<Obj> objects;
+              std::vector<std::vector<Obj>> undo, redo;
+              Node* world = nullptr;
+              Menu* tools = nullptr;
+              Menu* palette = nullptr;
+              LayerColor* overlay = nullptr;
+              Size sz;
+              int mode=0, selectedID=1, selected=-1, page=0;
+              int scrollX=0;
+              float zoom=1;
+              Vec2 begin;
+              bool swiping=false;
+              std::vector<int> ids;
+              std::string savePath() {
+                  return FileUtils::getInstance()->getWritablePath()+"LegacyEditorDraft.txt";
+              }
+              std::string frame(int id) {
+                  if(id==29) return "edit_eTintBGBtn_001.png";
+                  if(id==30) return "edit_eTintGBtn_001.png";
+                  auto it=GameObject::_pBlocks.find(id);
+                  if(it==GameObject::_pBlocks.end()) return {};
+                  return std::string(it->second)+".png";
+              }
+              void remember() {
+                  undo.push_back(objects);
+                  if(undo.size()>60) undo.erase(undo.begin());
+                  redo.clear();
+              }
+              void save() {
+                  std::ostringstream out;
+                  for(auto o:objects) out<<o.id<<" "<<o.x<<" "<<o.y<<" "<<o.r<<"\\n";
+                  FileUtils::getInstance()->writeStringToFile(out.str(),savePath());
+              }
+              void load() {
+                  auto fu=FileUtils::getInstance();
+                  if(!fu->isFileExist(savePath())) return;
+                  std::istringstream in(fu->getStringFromFile(savePath()));
+                  Obj o;
+                  while(in>>o.id>>o.x>>o.y>>o.r) {
+                      if(o.x>=15 && o.y>=15 && o.y<=600 && !frame(o.id).empty()) objects.push_back(o);
+                  }
+              }
+              MenuItemSpriteExtra* icon(Menu* m,const char* f,float x,float y,float scale,
+                      const std::function<void(Node*)>& cb) {
+                  auto sp=Sprite::createWithSpriteFrameName(f);
+                  if(!sp) return nullptr;
+                  auto b=MenuItemSpriteExtra::create(sp,cb);
+                  if(!b) return nullptr;
+                  b->setScale(scale); b->setPosition(x,y); m->addChild(b); return b;
+              }
+              void labelButton(Menu* m,const char* text,float x,float y,const std::function<void(Node*)>& cb) {
+                  auto b=ButtonSprite::create(text);
+                  if(!b) return;
+                  auto item=MenuItemSpriteExtra::create(b,cb);
+                  if(item) {item->setPosition(x,y);item->setScale(.8f);m->addChild(item);}
+              }
+              float groundY() const {return 98.f;}
+              void redraw() {
+                  world->removeAllChildren();
+                  auto grid=DrawNode::create();
+                  const float step=30*zoom;
+                  const float bottom=groundY();
+                  for(float x=-(scrollX%30)*zoom;x<sz.width;x+=step)
+                      grid->drawLine(Vec2(x,bottom),Vec2(x,sz.height),Color4F(0,0,0,.32f));
+                  for(float y=bottom;y<sz.height;y+=step)
+                      grid->drawLine(Vec2(0,y),Vec2(sz.width,y),Color4F(0,0,0,.32f));
+                  grid->drawLine(Vec2(0,bottom),Vec2(sz.width,bottom),Color4F::WHITE);
+                  world->addChild(grid);
+                  for(size_t i=0;i<objects.size();++i) {
+                      auto o=objects[i];
+                      float x=(o.x-scrollX)*zoom,y=bottom+o.y*zoom;
+                      if(x<-40 || x>sz.width+40 || y>sz.height+40) continue;
+                      auto sp=Sprite::createWithSpriteFrameName(frame(o.id));
+                      if(!sp) continue;
+                      sp->setScale(zoom);
+                      sp->setPosition(x,y);sp->setRotation(o.r);
+                      world->addChild(sp,1);
+                      if(int(i)==selected) {
+                          auto sel=DrawNode::create();
+                          sel->drawRect(Vec2(x-16*zoom,y-16*zoom),Vec2(x+16*zoom,y+16*zoom),Color4F(0,1,0,1));
+                          world->addChild(sel,2);
+                      }
+                  }
+              }
+              void rebuildPalette() {
+                  palette->removeAllChildren();
+                  icon(palette,mode==0?"edit_buildSBtn_001.png":"edit_buildBtn_001.png",27,72,.75f,[this](Node*){mode=0;rebuildPalette();});
+                  icon(palette,mode==1?"edit_editSBtn_001.png":"edit_editBtn_001.png",27,43,.75f,[this](Node*){mode=1;rebuildPalette();});
+                  icon(palette,mode==2?"edit_deleteSBtn_001.png":"edit_deleteBtn_001.png",27,14,.75f,[this](Node*){mode=2;rebuildPalette();});
+                  if(mode==0) {
+                      int cols=std::max(3,int((sz.width-112)/35)), count=cols*2;
+                      int pages=std::max(1,int((ids.size()+count-1)/count));
+                      page=std::max(0,std::min(page,pages-1));
+                      for(int j=0;j<count;++j) {
+                          int k=page*count+j;
+                          if(k>=int(ids.size())) break;
+                          int id=ids[k];
+                          auto sp=Sprite::createWithSpriteFrameName(frame(id));
+                          if(!sp) continue;
+                          auto b=ButtonSprite::create(sp,30,30,30,1.f,false,"GJ_button_01-hd.png",false);
+                          if(!b) continue;
+                          auto item=MenuItemSpriteExtra::create(b,[this,id](Node*){selectedID=id;rebuildPalette();});
+                          if(!item) continue;
+                          item->setPosition(78+(j%cols)*35, j<cols?65:26);
+                          item->setScale(.8f);
+                          if(id==selectedID) item->setColor(Color3B(125,255,125));
+                          palette->addChild(item);
+                      }
+                      icon(palette,"GJ_arrow_03_001.png",sz.width-19,66,.65f,[this](Node*){page--;rebuildPalette();});
+                      icon(palette,"GJ_arrow_01_001.png",sz.width-19,26,.65f,[this](Node*){page++;rebuildPalette();});
+                  } else {
+                      auto move=[this](int dx,int dy,int dr) {
+                          if(selected<0||selected>=int(objects.size())) return;
+                          remember();auto& o=objects[selected];o.x=std::max(15,o.x+dx);o.y=std::max(15,std::min(585,o.y+dy));o.r=(o.r+dr+360)%360;
+                          redraw();
+                      };
+                      icon(palette,"edit_leftBtn_001.png",81,55,.85f,[move](Node*){move(-30,0,0);});
+                      icon(palette,"edit_rightBtn_001.png",126,55,.85f,[move](Node*){move(30,0,0);});
+                      icon(palette,"edit_upBtn_001.png",171,55,.85f,[move](Node*){move(0,30,0);});
+                      icon(palette,"edit_downBtn_001.png",216,55,.85f,[move](Node*){move(0,-30,0);});
+                      icon(palette,"edit_ccwBtn_001.png",261,55,.85f,[move](Node*){move(0,0,-90);});
+                      icon(palette,"edit_cwBtn_001.png",306,55,.85f,[move](Node*){move(0,0,90);});
+                      icon(palette,"edit_deselectBtn_001.png",351,55,.75f,[this](Node*){selected=-1;redraw();});
+                      icon(palette,"GJ_deleteBtn_001.png",396,55,.75f,[this](Node*){if(selected>=0&&selected<int(objects.size())){remember();objects.erase(objects.begin()+selected);selected=-1;redraw();}});
+                  }
+              }
+              void play() {
+                  if(objects.empty()) {AlertLayer::create("Playtest","Place an object before testing.")->show();return;}
+                  save();
+                  std::string data="kS1,40,kS2,62,kS3,255,kS4,0,kS5,19,kS6,200,kA1,0;";
+                  for(auto o:objects) {
+                      data+="1,"+std::to_string(o.id)+",2,"+std::to_string(o.x)+",3,"+std::to_string(o.y)+",6,"+std::to_string(o.r);
+                      if(o.id==29||o.id==30) data+=",7,40,8,62,9,255,10,0.5";
+                      data+=";";
+                  }
+                  auto level=GJGameLevel::createWithMinimumData("Unnamed 0","Player",-1);
+                  level->_musicID=0;
+                  level->_levelString=data;
+                  auto scene=Scene::create();
+                  auto game=PlayLayer::create(level);
+                  if(!game) {AlertLayer::create("Playtest","Could not start test.")->show();return;}
+                  game->_testMode=true;
+                  scene->addChild(game);
+                  Director::getInstance()->pushScene(scene);
+              }
+              void closePause() {
+                  if(overlay) {overlay->removeFromParent();overlay=nullptr;}
+              }
+              void pauseEditor() {
+                  if(overlay) return;
+                  overlay=LayerColor::create(Color4B(0,0,0,185),sz.width,sz.height);
+                  addChild(overlay,100);
+                  auto listener=EventListenerTouchOneByOne::create();
+                  listener->setSwallowTouches(true);
+                  listener->onTouchBegan=[](Touch*,Event*){return true;};
+                  getEventDispatcher()->addEventListenerWithSceneGraphPriority(listener,overlay);
+                  auto title=Label::createWithBMFont("goldFont-hd.fnt","Editor");
+                  if(title){title->setPosition(sz.width/2,sz.height*.8f);overlay->addChild(title);}
+                  auto m=Menu::create();m->setPosition(Vec2::ZERO);overlay->addChild(m,2);
+                  labelButton(m,"Resume",sz.width/2,sz.height*.61f,[this](Node*){closePause();});
+                  labelButton(m,"Save and Play",sz.width/2,sz.height*.43f,[this](Node*){closePause();play();});
+                  labelButton(m,"Save and Exit",sz.width/2,sz.height*.25f,[this](Node*){save();closePause();Director::getInstance()->popScene();});
+              }
+          public:
+              static Scene* make() {
+                  auto e=new LegacyMobileEditor();
+                  if(e->init()) {e->autorelease();return e;}
+                  delete e;return nullptr;
+              }
+              bool init() override {
+                  if(!Scene::init()) return false;
+                  sz=Director::getInstance()->getWinSize();
+                  GameToolbox::createBG(this,Color3B(40,62,255));
+                  world=Node::create();addChild(world,1);
+                  auto bar=LayerColor::create(Color4B(0,0,0,170),sz.width,94);
+                  addChild(bar,3);
+                  palette=Menu::create();palette->setPosition(Vec2::ZERO);addChild(palette,4);
+                  tools=Menu::create();tools->setPosition(Vec2::ZERO);addChild(tools,5);
+                  icon(tools,"GJ_pauseBtn_001.png",sz.width-25,sz.height-25,.78f,[this](Node*){pauseEditor();});
+                  icon(tools,"GJ_playBtn2_001.png",sz.width-80,sz.height-25,.7f,[this](Node*){play();});
+                  icon(tools,"GJ_undoBtn_001.png",25,sz.height-25,.8f,[this](Node*){if(!undo.empty()){redo.push_back(objects);objects=undo.back();undo.pop_back();selected=-1;redraw();}});
+                  icon(tools,"GJ_redoBtn_001.png",65,sz.height-25,.8f,[this](Node*){if(!redo.empty()){undo.push_back(objects);objects=redo.back();redo.pop_back();selected=-1;redraw();}});
+                  icon(tools,"edit_zoomInBtn_001.png",105,sz.height-25,.75f,[this](Node*){zoom=std::min(1.5f,zoom+.15f);redraw();});
+                  icon(tools,"edit_zoomOutBtn_001.png",143,sz.height-25,.75f,[this](Node*){zoom=std::max(.45f,zoom-.15f);redraw();});
+                  icon(tools,"edit_leftBtn2_001.png",sz.width/2-24,sz.height-25,.8f,[this](Node*){scrollX=std::max(0,scrollX-180);redraw();});
+                  icon(tools,"edit_rightBtn2_001.png",sz.width/2+24,sz.height-25,.8f,[this](Node*){scrollX+=180;redraw();});
+                  for(int id=1;id<=42;++id) {
+                      auto f=frame(id);
+                      if(!f.empty()&&SpriteFrameCache::getInstance()->findFrame(f)) ids.push_back(id);
+                  }
+                  load();redraw();rebuildPalette();
+                  auto touch=EventListenerTouchOneByOne::create();
+                  touch->setSwallowTouches(true);
+                  touch->onTouchBegan=[this](Touch* t,Event*) {
+                      begin=t->getLocation();swiping=false;
+                      return !overlay&&begin.y>groundY()&&begin.y<sz.height-51;
+                  };
+                  touch->onTouchMoved=[this](Touch* t,Event*) {
+                      auto delta=t->getLocation()-begin;
+                      if(swiping||std::abs(delta.x)>18) {
+                          swiping=true;scrollX=std::max(0,scrollX-int(t->getDelta().x/zoom));redraw();
+                      }
+                  };
+                  touch->onTouchEnded=[this](Touch* t,Event*) {
+                      if(swiping||overlay)return;
+                      auto p=t->getLocation();
+                      int x=int((p.x/zoom+scrollX)/30)*30+15;
+                      int y=int((p.y-groundY())/zoom/30)*30+15;
+                      if(y<15||y>585)return;
+                      int hit=-1;
+                      for(int i=int(objects.size())-1;i>=0;--i) if(objects[i].x==x&&objects[i].y==y){hit=i;break;}
+                      if(mode==0) {
+                          if(hit>=0){selected=hit;redraw();return;}
+                          remember();objects.push_back({selectedID,x,y,0});selected=int(objects.size())-1;
+                      } else if(mode==1) selected=hit;
+                      else if(hit>=0){remember();objects.erase(objects.begin()+hit);selected=-1;}
+                      redraw();
+                  };
+                  getEventDispatcher()->addEventListenerWithSceneGraphPriority(touch,world);
+                  return true;
+              }
+          };
+          }
+          '''
+          s = s.replace(anchor,code+'\n'+anchor,1)
+          s = s.replace('#include "GameObject.h"', '#include "GameObject.h"\n#include "ButtonSprite.h"\n#include <cmath>',1)
+          needle = 'auto editor=LevelEditorLayer::scene(level);'
+          assert needle in s
+          s = s.replace(needle,'auto editor=LegacyMobileEditor::make();',1)
+          p.write_text(s)
+          p = Path('Source/PlayLayer.h')
+          s = p.read_text().replace('bool _testMode;','bool _testMode = false;')
+          p.write_text(s)
+          p = Path('Source/UILayer.cpp')
+          s = p.read_text()
+          needle = 'addButton("GJ_menuBtn_001.png",size.width/2-90,[this](ax::Node*) {'
+          assert needle in s
+          s = s.replace(needle,'addButton(pl->_testMode ? "GJ_editBtn_001.png" : "GJ_menuBtn_001.png",size.width/2-90,[this](ax::Node*) {',1)
+          p.write_text(s)
+          p = Path('Source/PlayLayer.cpp')
+          s = p.read_text()
+          needle = 'void PlayLayer::showEndLayer()\n{'
+          assert needle in s
+          s = s.replace(needle,needle+'\n    if (_testMode) { exit(); return; }',1)
+          p.write_text(s)
           for p in Path('Source').rglob('*.cpp'):
               if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
                   print('Remaining ImGui include:', p)
