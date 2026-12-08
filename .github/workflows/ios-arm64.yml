@@ -1317,6 +1317,273 @@ jobs:
           assert needle in s
           s = s.replace(needle,needle+'\n    if (_testMode) { exit(); return; }',1)
           p.write_text(s)
+          # Build 25: original soundtrack destinations, real local stats, original achievement definitions,
+          # local-level list, and legacy read-only server requests rather than stub popups.
+          p = Path('Source/LevelTools.cpp')
+          s = p.read_text()
+          a = s.index('std::string LevelTools::getURLForAudio(int lid)')
+          s = s[:a] + '''std::string LevelTools::getURLForAudio(int lid)
+          {
+              static const char* urls[] = {
+                  "https://www.newgrounds.com/audio/listen/500476",
+                  "https://www.newgrounds.com/audio/listen/522654",
+                  "https://www.newgrounds.com/audio/listen/523561",
+                  "https://www.newgrounds.com/audio/listen/498543",
+                  "https://www.newgrounds.com/audio/listen/404997",
+                  "https://www.newgrounds.com/audio/listen/485351",
+                  "https://www.newgrounds.com/audio/listen/168734"
+              };
+              if(lid == -1) return "https://ocularnebula.newgrounds.com/";
+              return urls[lid>=0 && lid<7 ? lid : 0];
+          }
+          '''
+          s = s.replace('case 3: return ARTIST_FBOUND;', 'case 3: return ARTIST_DJVI;',1).replace('case 4: return ARTIST_FBOUND;', 'case 4: return ARTIST_DJVI;',1).replace('case 5: return ARTIST_FBOUND;', 'case 5: return ARTIST_DJVI;',1).replace('case 6: return ARTIST_DJVI;', 'case 6: return ARTIST_WATERFLAME;',1)
+          s = s.replace('case 0: return "https://www.facebook.com/DJVITechno";','case 0: return "";',1).replace('case 2: return "https://www.youtube.com/@OcularNebula";','case 2: return "";',1)
+          p.write_text(s)
+          p = Path('Source/SongsLayer.cpp')
+          s = p.read_text().replace('i < 21','i < 7',1)
+          p.write_text(s)
+          p = Path('Source/PlayLayer.cpp')
+          s = p.read_text()
+          s = '#include "base/UserDefault.h"\n' + s
+          needle = '_attempts++;'
+          assert needle in s
+          s = s.replace(needle,needle+'''
+              if (!_testMode && getLevel() && getLevel()->_levelID >= 1 && getLevel()->_levelID <= 7) {
+                  auto u=ax::UserDefault::getInstance();
+                  u->setIntegerForKey("legacyAttempts",u->getIntegerForKey("legacyAttempts",0)+1);
+                  u->flush();
+              }
+          ''',1)
+          needle = 'void PlayLayer::exit()\n{'
+          assert needle in s
+          s = s.replace(needle,needle+'''
+              if (!_testMode && getLevel() && getLevel()->_levelID >= 1 && getLevel()->_levelID <= 7 && _player1) {
+                  auto u=ax::UserDefault::getInstance();
+                  u->setIntegerForKey("legacyJumps",u->getIntegerForKey("legacyJumps",0)+_player1->_jumpedTimes);
+                  u->flush();
+              }
+          ''',1)
+          needle = 'void PlayLayer::showEndLayer()\n{'
+          assert needle in s
+          s = s.replace(needle,needle+'''
+              if (!_testMode && getLevel() && getLevel()->_levelID >= 1 && getLevel()->_levelID <= 7) {
+                  auto u=ax::UserDefault::getInstance();
+                  std::string key="legacyComplete"+std::to_string(getLevel()->_levelID);
+                  u->setBoolForKey(key.c_str(),true);
+                  u->flush();
+              }
+          ''',1)
+          p.write_text(s)
+          p = Path('Source/MenuLayer.cpp')
+          s = p.read_text()
+          s = '#include "base/UserDefault.h"\n#include "ButtonSprite.h"\n' + s
+          needle = 'AlertLayer::create("Stats", "Original statistics tracking is not implemented yet.")->show();'
+          assert needle in s
+          s = s.replace(needle,'''auto u=UserDefault::getInstance();
+                          int completed=0;
+                          for(int i=1;i<=7;++i) {
+                              std::string key="legacyComplete"+std::to_string(i);
+                              if(u->getBoolForKey(key.c_str(),false)) completed++;
+                          }
+                          std::string data="Total Attempts: "+std::to_string(u->getIntegerForKey("legacyAttempts",0))+
+                              "\\nTotal Jumps: "+std::to_string(u->getIntegerForKey("legacyJumps",0))+
+                              "\\nCompleted Levels: "+std::to_string(completed);
+                          AlertLayer::create("Stats",data)->show();''',1)
+          needle = 'AlertLayer::create("Achievements", "Achievement tracking is not implemented in this port yet.")->show();'
+          assert needle in s
+          s = s.replace(needle,'''auto scene=Scene::create();
+                          GameToolbox::createBG(scene);
+                          auto sz=Director::getInstance()->getWinSize();
+                          auto title=Label::createWithBMFont("goldFont-hd.fnt","Achievements");
+                          if(title){title->setPosition(sz.width/2,sz.height-24);scene->addChild(title);}
+                          auto menu=Menu::create();menu->setPosition(Vec2::ZERO);scene->addChild(menu,3);
+                          auto back=MenuItemSpriteExtra::create("GJ_arrow_01_001.png",[](Node*){Director::getInstance()->popScene();});
+                          if(back){back->setPosition(24,sz.height-24);menu->addChild(back);}
+                          auto list=ui::ListView::create();list->setContentSize(Size(std::min(sz.width-92.f,430.f),sz.height-78));
+                          list->setAnchorPoint(Vec2(.5f,0));list->setPosition(Vec2(sz.width/2,18));list->setBounceEnabled(true);scene->addChild(list);
+                          const char* titles[]={"Stereo Bump","Stereo Madness!","On my way","Back On Track!","Polarbear","Polargeist!","Dehydrated","Dry Out!","All your base...","Base After Base!","Hold on","Cant Let Go!","Hop Hop...","Jumper!","Challenger","Master","Supporter","Bounce","I like jumping","U can do it!","Trial and error","Helper","Guide","Creator","RobTop Gamer"};
+                          const char* desc[]={"Complete Stereo Madness in Practice mode","Complete Stereo Madness in Normal mode","Complete Back On Track in Practice mode","Complete Back On Track in Normal mode","Complete Polargeist in Practice mode","Complete Polargeist in Normal mode","Complete Dry Out in Practice mode","Complete Dry Out in Normal mode","Complete Base After Base in Practice mode","Complete Base After Base in Normal mode","Complete Cant Let Go in Practice mode","Complete Cant Let Go in Normal mode","Complete Jumper in Practice mode","Complete Jumper in Normal mode","Complete a user created level","Complete 10 user created levels","Rate Geometry Dash","Jump 1000 times","Jump 10000 times","Do 100 attempts","Do 500 attempts","Like an online level","Rate the difficulty of an online level","Create and submit a custom level","Tap the More Games button!"};
+                          auto u=UserDefault::getInstance();
+                          for(int i=0;i<25;++i){
+                              bool done=false;
+                              if(i<14 && i%2==1){std::string k="legacyComplete"+std::to_string(i/2+1);done=u->getBoolForKey(k.c_str(),false);}
+                              if(i==17||i==18)done=u->getIntegerForKey("legacyJumps",0)>=(i==17?1000:10000);
+                              if(i==19||i==20)done=u->getIntegerForKey("legacyAttempts",0)>=(i==19?100:500);
+                              if(i==24)done=u->getBoolForKey("legacyMoreGames",false);
+                              auto row=ui::Layout::create();row->setContentSize(Size(list->getContentSize().width,49));row->setBackGroundColorType(ui::Layout::BackGroundColorType::SOLID);row->setBackGroundColor(i%2?Color3B(183,111,63):Color3B(145,80,42));
+                              auto t=Label::createWithBMFont("goldFont-hd.fnt",titles[i]);if(t){t->setAnchorPoint(Vec2(0,.5));t->setScale(.65f);t->setPosition(12,34);row->addChild(t);}
+                              auto d=Label::createWithSystemFont(desc[i],"Arial",12);if(d){d->setAnchorPoint(Vec2(0,.5));d->setPosition(12,13);row->addChild(d);}
+                              auto status=Label::createWithSystemFont(done?"Complete":"Locked","Arial",11);if(status){status->setPosition(row->getContentSize().width-35,34);row->addChild(status);}
+                              list->pushBackCustomItem(row);
+                          }
+                          Director::getInstance()->pushScene(scene);''',1)
+          s = s.replace('Application::getInstance()->openURL("https://www.robtopgames.com/");','UserDefault::getInstance()->setBoolForKey("legacyMoreGames",true);\n                UserDefault::getInstance()->flush();\n                Application::getInstance()->openURL("https://www.robtopgames.com/");',1)
+          s = '#include "ui/UIListView.h"\n#include "ui/UILayout.h"\n' + s
+          p.write_text(s)
+          p = Path('Source/LevelSelectLayer.cpp')
+          s = p.read_text()
+          s = '#include "base/UserDefault.h"\n' + s
+          needle = 'level->_musicID = id - 1;'
+          assert needle in s
+          s = s.replace(needle,needle+'''
+                        auto key="legacyComplete"+std::to_string(id);
+                        if(ax::UserDefault::getInstance()->getBoolForKey(key.c_str(),false)) level->_normalPercent=100;
+          ''',1)
+          p.write_text(s)
+          p = Path('Source/LevelPage.cpp')
+          s = p.read_text()
+          s = s.replace('340 / (level->_normalPercent / 100.f)','340 * (level->_normalPercent / 100.f)',1)
+          s = s.replace('340 / (level->_normalPercent / 100.f)','340 * (level->_practicePercent / 100.f)',1)
+          p.write_text(s)
+          p = Path('Source/CreatorLayer.cpp')
+          s = p.read_text()
+          s = '#include "network/HttpRequest.h"\n#include "network/HttpResponse.h"\n#include "ui/UIEditBox/UIEditBox.h"\n#include "ui/UIListView.h"\n#include "ui/UILayout.h"\n#include <map>\n' + s
+          anchor = 'class LegacyMobileEditor final : public Scene {'
+          assert anchor in s
+          code = '''
+          class LegacyOnlineBrowser final : public Scene {
+              Menu* menu=nullptr;
+              Label* status=nullptr;
+              ui::EditBox* field=nullptr;
+              Size sz;
+              int type=0,page=0;
+              bool busy=false;
+              std::string query;
+              ui::ListView* list=nullptr;
+              static std::string encode(const std::string& s) {
+                  const char* hex="0123456789ABCDEF";std::string out;
+                  for(unsigned char c:s) {
+                      if((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='-'||c=='_')out+=char(c);
+                      else {out+='%';out+=hex[c>>4];out+=hex[c&15];}
+                  }
+                  return out;
+              }
+              static std::vector<std::string> split(const std::string& s,char sep) {
+                  std::vector<std::string> v;std::istringstream in(s);std::string x;
+                  while(std::getline(in,x,sep))v.push_back(x);return v;
+              }
+              static std::map<std::string,std::string> parse(const std::string& s) {
+                  auto v=split(s,':');std::map<std::string,std::string> m;
+                  for(size_t i=0;i+1<v.size();i+=2)m[v[i]]=v[i+1];
+                  return m;
+              }
+              void button(const char* text,float x,float y,const std::function<void(Node*)>& fn) {
+                  auto b=MenuItemSpriteExtra::create(ButtonSprite::create(text),fn);
+                  if(b){b->setPosition(x,y);b->setScale(.75f);menu->addChild(b);}
+              }
+              void request(const std::string& endpoint,const std::string& body,const std::function<void(std::string)>& fn) {
+                  if(busy)return;
+                  busy=true;status->setString("Loading...");
+                  auto r=new network::HttpRequest();
+                  r->setUrl(("https://www.boomlings.com/database/"+endpoint).c_str());
+                  r->setRequestType(network::HttpRequest::Type::POST);
+                  r->setRequestData(body.c_str(),body.size());
+                  retain();
+                  r->setResponseCallback([this,fn](network::HttpClient*,network::HttpResponse* response){
+                      busy=false;
+                      if(response && response->isSucceed() && response->getResponseData()) {
+                          auto data=response->getResponseData();
+                          fn(std::string(data->begin(),data->end()));
+                      }else status->setString("Could not connect to legacy server");
+                      release();
+                  });
+                  network::HttpClient::getInstance()->send(r);r->release();
+              }
+              void search() {
+                  if(busy)return;
+                  if(field)query=field->getText();
+                  list->removeAllItems();
+                  request("getGJLevels.php","gameVersion=1&binaryVersion=1&type="+std::to_string(type)+"&page="+std::to_string(page)+"&str="+encode(query)+"&secret=Wmfd2893gb7",[this](std::string data){
+                      if(data.empty()||data[0]=='-'){status->setString("No results or legacy server unavailable");return;}
+                      auto sections=split(data,'#');
+                      int count=0;
+                      for(auto& rec:split(sections[0],'|')) {
+                          auto m=parse(rec);
+                          if(!m.count("1")||!m.count("2"))continue;
+                          if(m.count("13") && m["13"]!="1")continue;
+                          std::string id=m["1"],name=m["2"];
+                          auto row=ui::Layout::create();row->setContentSize(Size(list->getContentSize().width,42));row->setBackGroundColorType(ui::Layout::BackGroundColorType::SOLID);row->setBackGroundColor(count%2?Color3B(183,111,63):Color3B(145,80,42));
+                          auto t=Label::createWithBMFont("bigFont-hd.fnt",name);if(t){t->setAnchorPoint(Vec2(0,.5));t->setScale(std::min(.55f,(row->getContentSize().width-30)/std::max(1.f,t->getContentSize().width)));t->setPosition(12,27);row->addChild(t);}
+                          auto l=Label::createWithSystemFont("ID: "+id,"Arial",11);if(l){l->setAnchorPoint(Vec2(0,.5));l->setPosition(12,10);row->addChild(l);}
+                          list->pushBackCustomItem(row);count++;
+                      }
+                      status->setString(count?"Page "+std::to_string(page+1):"No compatible 1.0 levels returned");
+                  });
+              }
+          public:
+              static Scene* make(int t) {
+                  auto o=new LegacyOnlineBrowser();o->type=t;
+                  if(o->init()){o->autorelease();return o;}delete o;return nullptr;
+              }
+              bool init() override {
+                  if(!Scene::init())return false;
+                  sz=Director::getInstance()->getWinSize();GameToolbox::createBG(this);
+                  menu=Menu::create();menu->setPosition(Vec2::ZERO);addChild(menu,5);
+                  auto back=MenuItemSpriteExtra::create("GJ_arrow_01_001.png",[](Node*){Director::getInstance()->popScene();});
+                  if(back){back->setPosition(24,sz.height-24);menu->addChild(back);}
+                  auto title=Label::createWithBMFont("goldFont-hd.fnt",type==6?"Featured":"Search");
+                  if(title){title->setPosition(sz.width/2,sz.height-23);addChild(title);}
+                  status=Label::createWithSystemFont("","Arial",13);status->setPosition(sz.width/2,16);addChild(status,4);
+                  list=ui::ListView::create();list->setContentSize(Size(std::min(sz.width-100.f,420.f),sz.height-116));list->setAnchorPoint(Vec2(.5f,0));list->setPosition(Vec2(sz.width/2,32));list->setBounceEnabled(true);addChild(list,2);
+                  button("Prev",32,sz.height/2,[this](Node*){if(page>0){page--;search();}});
+                  button("Next",sz.width-32,sz.height/2,[this](Node*){page++;search();});
+                  if(type==0){
+                      field=ui::EditBox::create(Size(210,32),ui::Scale9Sprite::create("square02_001-hd.png"));
+                      if(field){field->setPosition(Vec2(sz.width/2-45,sz.height-63));field->setFontSize(17);field->setPlaceHolder("Level name or ID");field->setMaxLength(30);addChild(field,5);}
+                      button("Search",sz.width/2+115,sz.height-63,[this](Node*){page=0;search();});
+                  }else search();
+                  return true;
+              }
+          };
+          '''
+          s = s.replace(anchor,code+'\n'+anchor,1)
+          needle = 'AlertLayer::create(titles[i],"Original online level service is not connected in this port.")->show();'
+          assert needle in s
+          s = s.replace(needle,'''if(i==2 || i==3) {
+                                  auto browser=LegacyOnlineBrowser::make(i==2?6:0);
+                                  if(browser) Director::getInstance()->pushScene(browser);
+                              } else {
+                                  auto scene=Scene::create();
+                                  GameToolbox::createBG(scene);
+                                  auto sz=Director::getInstance()->getWinSize();
+                                  auto title=Label::createWithBMFont("goldFont-hd.fnt","Saved Levels");
+                                  if(title){title->setPosition(sz.width/2,sz.height-25);scene->addChild(title);}
+                                  auto m=Menu::create();m->setPosition(Vec2::ZERO);scene->addChild(m);
+                                  auto back=MenuItemSpriteExtra::create("GJ_arrow_01_001.png",[](Node*){Director::getInstance()->popScene();});
+                                  if(back){back->setPosition(24,sz.height-24);m->addChild(back);}
+                                  auto label=Label::createWithBMFont("bigFont-hd.fnt","No saved online levels");
+                                  if(label){label->setScale(.6f);label->setPosition(sz.width/2,sz.height/2);scene->addChild(label);}
+                                  Director::getInstance()->pushScene(scene);
+                              }''',1)
+          # Restore an original My Levels screen rather than directly entering a blank editor.
+          needle = 'if(editor) Director::getInstance()->pushScene(editor);'
+          assert needle in s
+          s = s.replace(needle,'''auto scene=Scene::create();
+                              GameToolbox::createBG(scene);
+                              auto sz=Director::getInstance()->getWinSize();
+                              auto title=Label::createWithBMFont("goldFont-hd.fnt","My Levels");
+                              if(title){title->setPosition(sz.width/2,sz.height-24);scene->addChild(title);}
+                              auto m=Menu::create();m->setPosition(Vec2::ZERO);scene->addChild(m);
+                              auto back=MenuItemSpriteExtra::create("GJ_arrow_01_001.png",[](Node*){Director::getInstance()->popScene();});
+                              if(back){back->setPosition(24,sz.height-24);m->addChild(back);}
+                              auto b=MenuItemSpriteExtra::create(ButtonSprite::create("Edit Level"),[](Node*){
+                                  auto e=LegacyMobileEditor::make();if(e)Director::getInstance()->pushScene(e);
+                              });
+                              if(b){b->setPosition(sz.width/2,sz.height/2-35);m->addChild(b);}
+                              auto name=Label::createWithBMFont("bigFont-hd.fnt","Unnamed 0");
+                              if(name){name->setPosition(sz.width/2,sz.height/2+20);scene->addChild(name);}
+                              Director::getInstance()->pushScene(scene);''',1)
+          s=s.replace('auto editor=LegacyMobileEditor::make();','',1)
+          # Preserve original edit and delete modes, but add help and flip tools in editor.
+          needle = 'icon(tools,"GJ_pauseBtn_001.png",sz.width-25,sz.height-25,.78f,[this](Node*){pauseEditor();});'
+          assert needle in s
+          s = s.replace(needle,needle+'''
+                  icon(tools,"edit_eSettingsBtn_001.png",sz.width-125,sz.height-25,.7f,[this](Node*) {
+                      Application::getInstance()->openURL("https://www.robtopgames.com/gjeditor");
+                  });
+          ''',1)
+          p.write_text(s)
           for p in Path('Source').rglob('*.cpp'):
               if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
                   print('Remaining ImGui include:', p)
