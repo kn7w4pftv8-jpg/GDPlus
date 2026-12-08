@@ -777,6 +777,148 @@ jobs:
                   return true;
               }''',1)
           p.write_text(s)
+          # Build 22: gameplay pause sprite, native iOS focus interruption, optional bonus cube.
+          p = Path('Source/UILayer.cpp')
+          s = p.read_text()
+          needle = 'auto pauseSprite = ax::Sprite::createWithSpriteFrameName("GJ_pauseBtn_001.png");'
+          assert needle in s
+          s = s.replace(needle, 'auto pauseSprite = ax::Sprite::createWithSpriteFrameName("GJ_pauseBtn_clean_001.png");', 1)
+          # Keep pause within the visible safe margin.
+          s = s.replace('menu->setPosition(size.width - 28.f, size.height - 26.f);', 'menu->setPosition(size.width - 23.f, size.height - 21.f);',1)
+          p.write_text(s)
+          p = Path('Source/AppDelegate.cpp')
+          s = p.read_text()
+          s = '#include "PlayLayer.h"\n#include "UILayer.h"\n#include "2d/Scene.h"\n' + s
+          s += '''
+          #if AX_TARGET_PLATFORM == AX_PLATFORM_IOS
+          static bool gdFocusInactive = false;
+          
+          static UILayer* activeGameplayHUD()
+          {
+              auto scene = ax::Director::getInstance()->getRunningScene();
+              if (!scene) return nullptr;
+              for (auto node : scene->getChildren())
+              {
+                  if (auto gameplay = dynamic_cast<PlayLayer*>(node))
+                      return gameplay->m_pHudLayer;
+              }
+              return nullptr;
+          }
+          
+          extern "C" void GDLegacyDidResignActive()
+          {
+              if (gdFocusInactive) return;
+              gdFocusInactive = true;
+              if (auto hud = activeGameplayHUD()) hud->showPause();
+              ax::AudioEngine::pauseAll();
+              ax::Director::getInstance()->stopAnimation();
+          }
+          
+          extern "C" void GDLegacyDidBecomeActive()
+          {
+              if (!gdFocusInactive) return;
+              gdFocusInactive = false;
+              ax::Director::getInstance()->startAnimation();
+              auto hud = activeGameplayHUD();
+              if (!hud || !hud->_pauseOverlay) ax::AudioEngine::resumeAll();
+              else ax::AudioEngine::pauseAll();
+          }
+          #endif
+          '''
+          needle = 'void AppDelegate::applicationWillEnterForeground()\n{\n\tDirector::getInstance()->startAnimation();\n\n#if USE_AUDIO_ENGINE\n\tAudioEngine::resumeAll();\n#endif\n}'
+          assert needle in s
+          s = s.replace(needle, '''void AppDelegate::applicationWillEnterForeground()
+          {
+          #if AX_TARGET_PLATFORM != AX_PLATFORM_IOS
+              Director::getInstance()->startAnimation();
+          #if USE_AUDIO_ENGINE
+              AudioEngine::resumeAll();
+          #endif
+          #endif
+          }''',1)
+          p.write_text(s)
+          p = Path('proj.ios_mac/ios/AppController.mm')
+          s = p.read_text()
+          s = s.replace('@implementation AppController', 'extern "C" void GDLegacyDidResignActive();\nextern "C" void GDLegacyDidBecomeActive();\n\n@implementation AppController',1)
+          assert '/* ax::Director::getInstance()->pause(); */' in s
+          assert '/* ax::Director::getInstance()->resume(); */' in s
+          s = s.replace('/* ax::Director::getInstance()->pause(); */','GDLegacyDidResignActive();',1)
+          s = s.replace('/* ax::Director::getInstance()->resume(); */','GDLegacyDidBecomeActive();',1)
+          p.write_text(s)
+          p = Path('Source/PlayerObject.cpp')
+          s = p.read_text()
+          s = '#include "2d/SpriteFrameCache.h"\n' + s
+          needle = 'int frame = GameToolbox::inRange(playerFrame, 1, 13);'
+          assert needle in s
+          s = s.replace(needle, '''int frame = GameToolbox::inRange(playerFrame, 1, 13);
+              if (playerFrame == 90 &&
+                  ax::SpriteFrameCache::getInstance()->findFrame("player_90_001.png") &&
+                  ax::SpriteFrameCache::getInstance()->findFrame("player_90_2_001.png"))
+                  frame = 90;''',1)
+          p.write_text(s)
+          p = Path('Source/PlayLayer.cpp')
+          s = p.read_text()
+          needle = 'std::max(1, std::min(13, GameManager::getInstance()->_selectedCube))'
+          assert needle in s
+          s = s.replace(needle, '(GameManager::getInstance()->_selectedCube == 90 ? 90 : std::max(1, std::min(13, GameManager::getInstance()->_selectedCube)))')
+          p.write_text(s)
+          p = Path('Source/GarageLayer.cpp')
+          s = p.read_text()
+          s = '#include "2d/SpriteFrameCache.h"\n' + s
+          needle = 'int selected = std::max(1, std::min(maxIcon, gm->_selectedCube));'
+          assert needle in s
+          s = s.replace(needle, '''bool bonusAvailable =
+                      SpriteFrameCache::getInstance()->findFrame("player_90_001.png") &&
+                      SpriteFrameCache::getInstance()->findFrame("player_90_2_001.png");
+                  int selected = bonusAvailable && gm->_selectedCube == 90 ? 90 :
+                      std::max(1, std::min(maxIcon, gm->_selectedCube));''',1)
+          needle = 'marker->setPosition(size.width/2+(selected-7)*spacing,size.height*.49f);'
+          assert needle in s
+          s = s.replace(needle, '''if (selected == 90) marker->setPosition(size.width*.79f,size.height*.75f);
+                      else marker->setPosition(size.width/2+(selected-7)*spacing,size.height*.49f);''',1)
+          needle = 'const int colors[] = {'
+          assert needle in s
+          s = s.replace(needle, '''
+                  if (bonusAvailable)
+                  {
+                      const float bx = size.width*.79f, by = size.height*.75f;
+                      auto bonus = Sprite::createWithSpriteFrameName("player_90_001.png");
+                      auto bonusDetail = Sprite::createWithSpriteFrameName("player_90_2_001.png");
+                      if (bonus && bonusDetail)
+                      {
+                          bonus->setColor(Color3B(0,255,0));
+                          bonusDetail->setColor(Color3B::WHITE);
+                          bonus->addChild(bonusDetail,-1);
+                          bonusDetail->setPosition(bonus->getContentSize()/2);
+                          auto item = MenuItemSpriteExtra::create(bonus,[gm,preview,detail,marker,bx,by](Node*) {
+                              gm->_selectedCube=90;
+                              gm->save();
+                              preview->setSpriteFrame("player_90_001.png");
+                              detail->setSpriteFrame("player_90_2_001.png");
+                              detail->setPosition(preview->getContentSize()/2);
+                              if(marker) marker->setPosition(bx,by);
+                          });
+                          if(item) { item->setPosition(bx,by); menu->addChild(item); }
+                          auto note = Label::createWithBMFont("goldFont-hd.fnt","my favourite YouTuber");
+                          if(note)
+                          {
+                              note->setScale(std::min(.44f,size.width*.34f/std::max(1.f,note->getContentSize().width)));
+                              note->setPosition(bx,size.height*.602f);
+                              addChild(note,4);
+                          }
+                          auto arrow = Sprite::createWithSpriteFrameName("navArrowBtn_001.png");
+                          if(arrow)
+                          {
+                              arrow->setColor(Color3B(255,220,0));
+                              arrow->setRotation(-90.f);
+                              arrow->setScale(.33f);
+                              arrow->setPosition(bx,size.height*.65f);
+                              addChild(arrow,4);
+                          }
+                      }
+                  }
+                  const int colors[] = {''',1)
+          p.write_text(s)
           for p in Path('Source').rglob('*.cpp'):
               if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
                   print('Remaining ImGui include:', p)
@@ -811,5 +953,21 @@ jobs:
         with:
           name: GDPlus-arm64-development-no-game-assets
           path: GDPlus-arm64-development-no-game-assets.ipa
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Fetch optional bonus cube frames separately
+        run: |
+          set -euo pipefail
+          mkdir -p bonus-frames
+          BASE="https://raw.githubusercontent.com/GD-Community-Hub/Assets/afb4426aaeac66f8042bba817f770aa5a15bca01/files/Original/GJ_GameSheet02-uhd"
+          curl --fail --location --retry 3 "$BASE/player_90_001.png" -o bonus-frames/player_90_001.png
+          curl --fail --location --retry 3 "$BASE/player_90_2_001.png" -o bonus-frames/player_90_2_001.png
+          test "$(git hash-object bonus-frames/player_90_001.png)" = d93500b73ad1622ba758025cc2078fdbbff05217
+          test "$(git hash-object bonus-frames/player_90_2_001.png)" = 93fa86127e1ad8330c5c778febffff1935a744bf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GDPlus-optional-bonus-cube
+          path: bonus-frames/*.png
           if-no-files-found: error
           retention-days: 7
