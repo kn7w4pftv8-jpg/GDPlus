@@ -919,6 +919,149 @@ jobs:
                   }
                   const int colors[] = {''',1)
           p.write_text(s)
+          # Build 23: restore original creator entry and four-button menu; repair legacy jump ring classification.
+          p = Path('Source/MenuLayer.cpp')
+          s = p.read_text()
+          needle = 'menu->setPosition(size.width / 2, size.height * .53f);'
+          assert needle in s
+          s = s.replace(needle, needle + '''
+                      auto creator = MenuItemSpriteExtra::create("GJ_creatorBtn_001.png", [](Node*) {
+                          Director::getInstance()->pushScene(TransitionFade::create(.3f, CreatorLayer::scene()));
+                      });
+                      if (creator)
+                      {
+                          creator->setPosition(110, 0);
+                          menu->addChild(creator);
+                      }
+                      auto bottom = Menu::create();
+                      bottom->setPosition(Vec2::ZERO);
+                      addChild(bottom, 3);
+                      auto addLegacyBottom = [&](const char* frame, float x, const std::function<void(Node*)>& cb) {
+                          auto icon = Sprite::createWithSpriteFrameName(frame);
+                          if (!icon) return;
+                          auto button = MenuItemSpriteExtra::create(icon, cb);
+                          if (!button) return;
+                          button->setScale(.85f);
+                          button->setPosition(x, 35);
+                          bottom->addChild(button);
+                      };
+                      addLegacyBottom("GJ_achBtn_001.png", size.width/2-48, [](Node*) {
+                          AlertLayer::create("Achievements", "Achievement tracking is not implemented in this port yet.")->show();
+                      });
+                      addLegacyBottom("GJ_optionsBtn_001.png", size.width/2, [this](Node*) {
+                          auto settings = Scene::create();
+                          GameToolbox::createBG(settings);
+                          auto sz=Director::getInstance()->getWinSize();
+                          auto label=Label::createWithBMFont("goldFont-hd.fnt","Settings");
+                          if(label) { label->setPosition(sz.width/2,sz.height*.83f); settings->addChild(label); }
+                          auto controls=Menu::create();
+                          controls->setPosition(Vec2::ZERO);
+                          settings->addChild(controls);
+                          auto back=MenuItemSpriteExtra::create("GJ_arrow_03_001.png",[](Node*) {
+                              Director::getInstance()->popScene();
+                          });
+                          if(back) {back->setPosition(24,sz.height-24);controls->addChild(back);}
+                          auto music=MenuItemSpriteExtra::create("GJ_musicOnBtn_001.png",[](Node*) {
+                              AudioEngine::resumeAll();
+                          });
+                          if(music) {music->setPosition(sz.width/2-45,sz.height/2);controls->addChild(music);}
+                          auto mute=MenuItemSpriteExtra::create("GJ_musicOffBtn_001.png",[](Node*) {
+                              AudioEngine::pauseAll();
+                          });
+                          if(mute) {mute->setPosition(sz.width/2+45,sz.height/2);controls->addChild(mute);}
+                          Director::getInstance()->pushScene(settings);
+                      });
+                      addLegacyBottom("GJ_statsBtn_001.png", size.width/2+48, [](Node*) {
+                          AlertLayer::create("Stats", "Original statistics tracking is not implemented yet.")->show();
+                      });
+                      addLegacyBottom("GJ_moreGamesBtn_001.png", size.width-48, [](Node*) {
+                          Application::getInstance()->openURL("https://www.robtopgames.com/");
+                      });
+              ''',1)
+          s = '#include "axmol.h"\n#include "GameToolbox/nodes.h"\n' + s
+          p.write_text(s)
+          p = Path('Source/CreatorLayer.cpp')
+          s = p.read_text()
+          s = '#include "axmol.h"\n#include "AlertLayer.h"\n' + s
+          needle = 'GameToolbox::createBG(this);'
+          assert needle in s
+          s = s.replace(needle, needle + '''
+              if (!FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png"))
+              {
+                  auto menu = Menu::create();
+                  menu->setPosition(Vec2::ZERO);
+                  addChild(menu,2);
+                  auto back = MenuItemSpriteExtra::create("GJ_arrow_03_001.png",[](Node*) {
+                      Director::getInstance()->popScene();
+                  });
+                  if(back) {back->setPosition(24,winSize.height-24);menu->addChild(back);}
+                  auto title = Label::createWithBMFont("goldFont-hd.fnt","Create");
+                  if(title) {title->setPosition(winSize.width/2,winSize.height*.86f);addChild(title);}
+                  const char* frames[] = {"GJ_createBtn_001.png","GJ_savedBtn_001.png","GJ_featuredBtn_001.png","GJ_searchBtn_001.png"};
+                  for(int i=0;i<4;++i)
+                  {
+                      auto icon=Sprite::createWithSpriteFrameName(frames[i]);
+                      if(!icon) continue;
+                      auto item=MenuItemSpriteExtra::create(icon,[i](Node*) {
+                          if(i==0)
+                          {
+                              auto level=GJGameLevel::createWithMinimumData("Unnamed 0","Player",33);
+                              level->_musicID=0;
+                              level->_levelString="kS1,40,kS2,62,kS3,255,kS4,0,kS5,19,kS6,200,kA1,0;1,1,2,15,3,15;";
+                              auto editor=LevelEditorLayer::scene(level);
+                              if(editor) Director::getInstance()->pushScene(editor);
+                          }
+                          else
+                          {
+                              const char* titles[]={"Create","Saved","Featured","Search"};
+                              AlertLayer::create(titles[i],"Original online level service is not connected in this port.")->show();
+                          }
+                      });
+                      if(item) {
+                          item->setPosition(winSize.width/2+(i%2==0?-65.f:65.f),winSize.height*(i<2?.61f:.30f));
+                          menu->addChild(item);
+                      }
+                  }
+                  return true;
+              }
+              ''',1)
+          p.write_text(s)
+          p = Path('Source/GameObject.cpp')
+          s = p.read_text()
+          needle = 'setGameObjectType((GameObjectType)objJson["object_type"]);'
+          assert needle in s
+          s = s.replace(needle, needle + '''
+              if (!ax::FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png"))
+              {
+                  if (getID() == 36) setGameObjectType(kGameObjectTypeYellowJumpRing);
+                  if (getID() == 35) setGameObjectType(kGameObjectTypeYellowJumpPad);
+              }
+              ''',1)
+          p.write_text(s)
+          p = Path('Source/UILayer.cpp')
+          s = p.read_text()
+          needle = 'if (pauseSprite)\n    {'
+          assert needle in s
+          s = s.replace(needle, needle + '''
+                  pauseSprite->setOpacity(128);
+                  pauseSprite->setBlendFunc(ax::BlendFunc::ALPHA_PREMULTIPLIED);
+              ''',1)
+          p.write_text(s)
+          p = Path('Source/LevelEditorLayer.cpp')
+          s = p.read_text()
+          # Legacy atlas does not have all modern object art; skip failed objects.
+          s = s.replace('obj->setStretchEnabled(false);', 'if (!obj) return;\n        obj->setStretchEnabled(false);', 2) if False else s
+          needle = 'GameObject *obj = GameObject::createFromString(fmt::format("1,{},2,0,3,0", object));'
+          assert needle in s
+          s = s.replace(needle, needle + '\n        if (!obj) continue;',1)
+          s = s.replace('std::vector<int> objects = {1, 2, 3, 4, 5, 6, 7, 8, 12, 13, 22, 23, 24, 25, 26, 27, 28};', 'std::vector<int> objects = {1,2,3,4,5,6,7,8,9,10,11,12,13,15,16,17,18,19,20,21,22,23,24,25,26,27,28,35,36,39};',1)
+          # Touch creation must not dereference absent legacy frames.
+          needle = 'GameObject *obj = GameObject::createFromString(object_string);'
+          assert s.count(needle) >= 2
+          s = s.replace(needle,needle+'\n        if (!obj) return;',1)
+          pos = s.index(needle,s.index(needle)+len(needle))
+          s = s[:pos]+s[pos:].replace(needle,needle+'\n        if (!obj) return false;',1)
+          p.write_text(s)
           for p in Path('Source').rglob('*.cpp'):
               if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
                   print('Remaining ImGui include:', p)
