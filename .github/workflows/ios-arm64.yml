@@ -1891,6 +1891,56 @@ jobs:
           s=p.read_text()
           s=s.replace('(GameManager::getInstance()->_selectedCube == 90 ? 90 : std::max(1, std::min(13, GameManager::getInstance()->_selectedCube)))','std::max(1, std::min(13, GameManager::getInstance()->_selectedCube))')
           p.write_text(s)
+          # Build 32: legacy difficulty faces, dynamic menu colors and larger original workshop artwork.
+          p=Path('Source/LevelPage.cpp')
+          s=p.read_text()
+          s=replace_required(s,'auto diffIcon = ax::Sprite::createWithSpriteFrameName("diffIcon_01_btn_001.png");','''static const char* legacyFaces[]={"diffIcon_01_btn_001.png","diffIcon_01_btn_001.png","diffIcon_02_btn_001.png","diffIcon_03_btn_001.png","diffIcon_03_btn_001.png","diffIcon_04_btn_001.png","diffIcon_04_btn_001.png"};
+              int faceIndex=std::max(0,std::min(6,level->_levelID-1));
+              auto diffIcon=ax::Sprite::createWithSpriteFrameName(legacyFaces[faceIndex]);
+              if(!diffIcon)diffIcon=ax::Sprite::createWithSpriteFrameName("difficulty_01_btn_001.png");''')
+          s=replace_required(s,'diffIcon->setScale(1.1f);','if(diffIcon)diffIcon->setScale(1.1f);')
+          s=replace_required(s,'diffIcon->setPosition(35.75, 50.5);','if(diffIcon)diffIcon->setPosition(35.75, 50.5);')
+          s=replace_required(s,'scale9->addChild(diffIcon, 0);','if(diffIcon)scale9->addChild(diffIcon, 0);')
+          s='#include <algorithm>\n'+s
+          p.write_text(s)
+          p=Path('Source/LevelSelectLayer.cpp')
+          s=p.read_text()
+          s=replace_required(s,'addChild(_bsl);','''addChild(_bsl);
+              if(!FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png")){
+                  static const Color3B legacyColors[]={{0,102,255},{0,170,170},{80,35,190},{210,90,15},{25,160,60},{170,30,100},{210,40,40}};
+                  int first=std::max(0,std::min(6,page));
+                  _background->setColor(legacyColors[first]);
+                  _ground->setColor(legacyColors[first]);
+                  schedule([this](float dt){
+                      int idx=std::max(0,std::min(6,int(_bsl->_currentPage)));
+                      auto target=legacyColors[idx];
+                      auto old=_background->getColor();
+                      float t=std::min(1.f,dt*9.f);
+                      Color3B c(int(old.r+(int(target.r)-old.r)*t),int(old.g+(int(target.g)-old.g)*t),int(old.b+(int(target.b)-old.b)*t));
+                      _background->setColor(c);_ground->setColor(c);
+                  },"legacy-level-page-color");
+              }''')
+          s='#include <algorithm>\n'+s
+          p.write_text(s)
+          p=Path('Source/MenuLayer.cpp')
+          s=p.read_text()
+          # Synchronize the scrolling background and ground palette, preserving the original textures.
+          needle='tile->setColor(Color3B(0, 102, 255));'
+          assert s.count(needle)>=2
+          s=s.replace(needle,'''tile->setColor(Color3B(0,102,255));
+                              tile->runAction(RepeatForever::create(Sequence::create(
+                                  TintTo::create(4.f,0,180,160),TintTo::create(4.f,120,40,210),
+                                  TintTo::create(4.f,220,45,100),TintTo::create(4.f,220,100,20),
+                                  TintTo::create(4.f,0,102,255),nullptr)));''',2)
+          s='#include "2d/ActionInterval.h"\n'+s
+          # Fit the original three main buttons as a group rather than leaving a wide empty center.
+          s=s.replace('creator->setPosition(110, 0);','creator->setPosition(105, 0);creator->setScale(1.1f);',1)
+          p.write_text(s)
+          p=Path('Source/CreatorLayer.cpp')
+          s=p.read_text()
+          s=replace_required(s,'item->setPosition(winSize.width/2+(i%2==0?-65.f:65.f),winSize.height*(i<2?.61f:.30f));','''item->setPosition(winSize.width/2+(i-1.5f)*std::min(112.f,(winSize.width-80.f)/4.f),winSize.height*.49f);
+                          item->setScale(std::min(1.12f,(winSize.width-80.f)/4.f/std::max(1.f,icon->getContentSize().width)));''')
+          p.write_text(s)
           for p in Path('Source').rglob('*.cpp'):
               if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
                   print('Remaining ImGui include:', p)
