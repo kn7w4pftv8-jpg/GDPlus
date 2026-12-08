@@ -1634,7 +1634,7 @@ jobs:
                       slider->setPosition(Vec2(sz.width/2+20,sz.height-25));
                       slider->setPercent(0);
                       slider->setScale(.65f);
-                      slider->addEventListener([this](Ref* ref,ui::Slider::EventType){
+                      slider->addEventListener([this](ax::Object* ref,ui::Slider::EventType){
                           auto sl=static_cast<ui::Slider*>(ref);
                           int far=2400;for(auto o:objects)far=std::max(far,o.x+300);
                           scrollX=far*sl->getPercent()/100;redraw();
