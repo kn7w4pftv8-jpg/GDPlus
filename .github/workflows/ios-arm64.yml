@@ -2018,7 +2018,7 @@ jobs:
           p=Path('Source/UILayer.cpp')
           s=p.read_text()
           s=replace_required(s,'item->setPosition(x,size.height*.5f);','item->setPosition(x,size.height*.36f);')
-          s=replace_required(s,'addButton("GJ_menuBtn_001.png",size.width/2-90','addButton("GJ_menuBtn_001.png",size.width/2+90')
+          s=replace_required(s,'addButton(pl->_testMode ? "GJ_editBtn_001.png" : "GJ_menuBtn_001.png",size.width/2-90','addButton(pl->_testMode ? "GJ_editBtn_001.png" : "GJ_menuBtn_001.png",size.width/2+90')
           s=replace_required(s,'addButton("GJ_replayBtn_001.png",size.width/2+90','addButton("GJ_replayBtn_001.png",size.width/2-90')
           # Keep existing restart behavior until real practice checkpoints are implemented.
           p.write_text(s)
