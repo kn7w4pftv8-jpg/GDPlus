@@ -2330,6 +2330,179 @@ jobs:
           s=p.read_text()
           s='#include "2d/Menu.h"\n#include "2d/Label.h"\n#include "2d/Sprite.h"\n#include <algorithm>\n'+s
           p.write_text(s)
+          # Build 37: exact original achievement requirements, original button sizing and practice checkpoints.
+          p=Path('Source/GarageLayer.cpp')
+          s=p.read_text()
+          a=s.index('auto cubeUnlocked=[]')
+          b=s.index('};',s.index('auto colorUnlocked=[]',a))+2
+          s=s[:a]+'''auto cubeUnlocked=[](int i){if(i<=4)return true;auto u=UserDefault::getInstance();if(i<=11){auto k="legacyComplete"+std::to_string(i-4);return u->getBoolForKey(k.c_str(),false);}return i==12?u->getIntegerForKey("legacyOnlineCompleted",0)>=10:u->getBoolForKey("legacyRated",false);};
+                  auto colorUnlocked=[](int i,int row){if(i<4)return true;auto u=UserDefault::getInstance();if(!row){if(i<11){auto k="legacyPractice"+std::to_string(i-3);return u->getIntegerForKey(k.c_str(),0)>=100;}return u->getIntegerForKey("legacyOnlineCompleted",0)>=1;}switch(i){case 4:return u->getBoolForKey("legacyMoreGames",false);case 5:return u->getIntegerForKey("legacyJumps",0)>=1000;case 6:return u->getIntegerForKey("legacyAttempts",0)>=100;case 7:return u->getIntegerForKey("legacyAttempts",0)>=500;case 8:return u->getBoolForKey("legacyLiked",false);case 9:return u->getBoolForKey("legacyRatedDifficulty",false);case 10:return u->getBoolForKey("legacySubmitted",false);case 11:return u->getIntegerForKey("legacyJumps",0)>=10000;}return false;};
+                  auto colorRequirement=[](int i,int row)->std::string{
+                      const char* practice[]={"Stereo Madness","Back On Track","Polargeist","Dry Out","Base After Base","Cant Let Go","Jumper"};
+                      const char* other[]={"Tap the More Games button!","Jump 1000 times","Do 100 attempts","Do 500 attempts","Like an online level","Rate the difficulty of an online level","Create and submit a custom level","Jump 10000 times"};
+                      if(!row){if(i>=4&&i<11)return std::string("Complete ")+practice[i-4]+" in\\nPractice mode to unlock this color!";return "Complete a user created level\\nin Normal mode to unlock this color!";}
+                      return std::string(other[i-4])+"\\nto unlock this color!";
+                  };'''+s[b:]
+          s=s.replace('i<=11?std::string("Complete ")+levels[i-5]+" in Normal mode to unlock this icon!":std::string("Complete the associated achievement to unlock this icon!")','i<=11?std::string("Complete ")+levels[i-5]+" in\\nNormal mode to unlock this icon!":i==12?std::string("Complete 10 user created levels\\nin Normal mode to unlock this icon!"):std::string("Rate Geometry Dash and let us\\nknow what you think!")',1)
+          s=replace_required(s,'row,rgb,x,y,i,colorUnlocked]','row,rgb,x,y,i,colorUnlocked,colorRequirement]')
+          s=replace_required(s,'AlertLayer::create("Locked","Complete the associated achievement to unlock this color!")','AlertLayer::create("Locked",colorRequirement(i,row))')
+          # Attach lock to actual cube sprite (previous code targeted wrong whitespace / unrelated menu).
+          a=s.index('auto item = MenuItemSpriteExtra::create(cube,')
+          b=s.index('menu->addChild(item);',a)
+          end=b+len('menu->addChild(item);')
+          s=s[:end]+'''
+                          if(!cubeUnlocked(i)&&!cube->getChildByTag(3701)){
+                              auto lock=Sprite::createWithSpriteFrameName("GJ_lock_001.png");
+                              if(lock){lock->setPosition(cube->getContentSize()/2);lock->setScale(cube->getContentSize().height*.83f/std::max(1.f,lock->getContentSize().height));cube->addChild(lock,8,3701);}
+                          }'''+s[end:]
+          # Remove any earlier duplicate lock that was attached to the menu item's unscaled coordinate system.
+          s=re.sub(r'if\(!cubeUnlocked\(i\)\)\{auto lock=Sprite::createWithSpriteFrameName\("GJ_lock_001.png"\);if\(lock\)\{lock->setPosition\(item->getContentSize\(\)/2\);lock->setScale\(\.8f\);item->addChild\(lock,5\);\}\}', '',s)
+          p.write_text(s)
+          p=Path('Source/MenuLayer.cpp')
+          s=p.read_text()
+          # Measured sizes from the provided 16:9 screenshot, expressed in logical screen height.
+          s=s.replace('size.height*.195f/std::max(1.f,','size.height*.205f/std::max(1.f,')
+          s=s.replace('size.height*.31f/std::max(1.f,play','size.height*.315f/std::max(1.f,play')
+          s=s.replace('size.height*.15f/std::max(1.f,button','size.height*.145f/std::max(1.f,button')
+          # Node scale affects the interactive bounds as well as the visual artwork.
+          for name in ('play','garage','creator','button'):
+              s=s.replace(name+'->setScale(size.height*',name+'->ax::Node::setScale(size.height*')
+          s=s.replace('if(i==24)done=u->getBoolForKey("legacyMoreGames",false);','''if(i<14&&i%2==0){auto k="legacyPractice"+std::to_string(i/2+1);done=u->getIntegerForKey(k.c_str(),0)>=100;}
+                              if(i==14||i==15)done=u->getIntegerForKey("legacyOnlineCompleted",0)>=(i==14?1:10);
+                              if(i==16)done=u->getBoolForKey("legacyRated",false);
+                              if(i==21)done=u->getBoolForKey("legacyLiked",false);
+                              if(i==22)done=u->getBoolForKey("legacyRatedDifficulty",false);
+                              if(i==23)done=u->getBoolForKey("legacySubmitted",false);
+                              if(i==24)done=u->getBoolForKey("legacyMoreGames",false);''',1)
+          s=s.replace('const int rewards[]={5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,6,12,7,8,9,10,11,5};','const int rewards[]={5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,6,12,7,8,9,10,11,5};',1)
+          p.write_text(s)
+          # Practice state is per PlayLayer, not global; regular completion is never awarded for practice.
+          p=Path('Source/PlayLayer.h')
+          s=p.read_text()
+          s=replace_required(s,'bool _testMode;','''bool _testMode;
+              bool legacyPractice=false;
+              struct LegacyCheckpoint {
+                  ax::Vec2 pos,cam,lastGround,portal;
+                  double vy=0,vx=0;
+                  float rotation=0,speed=1,camCenter=240,groundY=12,ceilingY=388;
+                  int mode=0;
+                  bool gravity=false,grounded=false;
+                  std::vector<unsigned char> activated;
+                  ax::Sprite* marker=nullptr;
+              };
+              std::vector<LegacyCheckpoint> legacyChecks;
+              float legacyCheckAge=0;
+              void legacyTogglePractice();
+              void legacyAddCheckpoint(bool manual=true);
+              void legacyRemoveCheckpoint();
+              void legacyRestoreCheckpoint();
+              void legacySaveProgress(int pct);''')
+          p.write_text(s)
+          p=Path('Source/UILayer.h')
+          s=p.read_text()
+          s=replace_required(s,'void dismissPause();','void dismissPause();\n    void legacyPracticeControls(bool enabled);\n    ax::Node* legacyPracticeMenu=nullptr;')
+          p.write_text(s)
+          p=Path('Source/PlayLayer.cpp')
+          s=p.read_text()
+          s=replace_required(s,'auto key="legacyNormal"+std::to_string(getLevel()->_levelID);','auto key=std::string(legacyPractice?"legacyPractice":"legacyNormal")+std::to_string(getLevel()->_levelID);')
+          s=s.replace('auto key="legacyNormal"+std::to_string(getLevel()->_levelID);','auto key=std::string(legacyPractice?"legacyPractice":"legacyNormal")+std::to_string(getLevel()->_levelID);')
+          s=s.replace('u->setBoolForKey(key.c_str(),true);','if(legacyPractice){legacySaveProgress(100);}else{u->setBoolForKey(key.c_str(),true);legacySaveProgress(100);}',1)
+          s=s.replace('const char* spr = "GJ_levelComplete_001.png";','const char* spr = legacyPractice?"GJ_practiceComplete_001.png":"GJ_levelComplete_001.png";',1)
+          s=replace_required(s,'float val = m_pBar->getPercentage();','''float val = m_pBar->getPercentage();
+              if(legacyPractice && !_player1->isDead() && !m_bEndAnimation){
+                  legacyCheckAge+=dt;
+                  if(legacyCheckAge>1.4f && _player1->isOnGround() && !ax::UserDefault::getInstance()->getBoolForKey("legacyAutoDisabled",false))legacyAddCheckpoint(false);
+              }''')
+          # Keep practice music running across deaths. Reset to original level track on leaving practice.
+          a=s.index('void PlayLayer::resetLevel()')
+          b=s.index('void PlayLayer::renderRect',a)
+          t=s[a:b]
+          a2=t.index('AudioEngine::stopAll();')
+          b2=t.index('changeGameMode(_player1',a2)
+          t=t[:a2]+'if(!legacyPractice){\n'+t[a2:b2]+'}\n    '+t[b2:]
+          t=replace_required(t,'scheduleUpdate();','if(legacyPractice&&!legacyChecks.empty())legacyRestoreCheckpoint();\n    scheduleUpdate();')
+          s=s[:a]+t+s[b:]
+          s+='''
+          void PlayLayer::legacySaveProgress(int pct){
+              if(_testMode||!getLevel()||getLevel()->_levelID<1||getLevel()->_levelID>7)return;
+              auto u=ax::UserDefault::getInstance();
+              auto key=std::string(legacyPractice?"legacyPractice":"legacyNormal")+std::to_string(getLevel()->_levelID);
+              pct=std::clamp(pct,0,100);
+              if(pct>u->getIntegerForKey(key.c_str(),0)){u->setIntegerForKey(key.c_str(),pct);u->flush();}
+              if(legacyPractice)getLevel()->_practicePercent=std::max(getLevel()->_practicePercent,float(pct));
+              else getLevel()->_normalPercent=std::max(getLevel()->_normalPercent,float(pct));
+          }
+          void PlayLayer::legacyTogglePractice(){
+              if(_testMode)return;
+              if(m_pBar)legacySaveProgress(int(m_pBar->getPercentage()));
+              for(auto& c:legacyChecks)if(c.marker)c.marker->removeFromParent();
+              legacyChecks.clear();legacyCheckAge=0;legacyPractice=!legacyPractice;
+              if(legacyPractice){AudioEngine::stopAll();if(!ax::UserDefault::getInstance()->getBoolForKey("legacyMusicMuted",false))AudioEngine::play2d("StayInsideMe.mp3",true,.1f);}
+              unschedule("playlayer_restart");
+              resetLevel();
+              if(m_pHudLayer)m_pHudLayer->legacyPracticeControls(legacyPractice);
+          }
+          void PlayLayer::legacyAddCheckpoint(bool manual){
+              if(!legacyPractice||!_player1||_player1->isDead()||m_bEndAnimation)return;
+              auto pos=_player1->getPosition();
+              if(!manual&&!legacyChecks.empty()&&pos.x-legacyChecks.back().pos.x<120)return;
+              LegacyCheckpoint c;c.pos=pos;c.cam=m_obCamPos;c.lastGround=_player1->getLastGroundPos();c.portal=_player1->getPortalP();
+              c.vy=_player1->getYVel();c.vx=_player1->m_dXVel;c.rotation=_player1->getRotation();c.speed=_player1->getPlayerSpeed();
+              c.mode=int(_player1->_currentGamemode);c.gravity=_player1->isGravityFlipped();c.grounded=_player1->isOnGround();
+              c.camCenter=m_fCameraYCenter;c.groundY=_bottomGround->getPositionY();c.ceilingY=_ceiling->getPositionY();
+              c.activated.reserve(_pObjects.size());
+              for(auto o:_pObjects)c.activated.push_back(o?((o->_hasBeenActivatedP1?1:0)|(o->_hasBeenActivatedP2?2:0)):0);
+              c.marker=Sprite::createWithSpriteFrameName("checkpoint_01_001.png");
+              if(c.marker){c.marker->setPosition(pos+Vec2(0,15));addChild(c.marker,4);}
+              legacyChecks.push_back(std::move(c));legacyCheckAge=0;
+              if(legacyChecks.size()>100){if(legacyChecks.front().marker)legacyChecks.front().marker->removeFromParent();legacyChecks.erase(legacyChecks.begin());}
+          }
+          void PlayLayer::legacyRemoveCheckpoint(){
+              if(legacyChecks.empty())return;
+              if(legacyChecks.back().marker)legacyChecks.back().marker->removeFromParent();
+              legacyChecks.pop_back();legacyCheckAge=0;
+          }
+          void PlayLayer::legacyRestoreCheckpoint(){
+              if(legacyChecks.empty())return;
+              auto& c=legacyChecks.back();
+              _player1->setGamemode(static_cast<PlayerGamemode>(c.mode));
+              if(_player1->isGravityFlipped()!=c.gravity)_player1->flipGravity(c.gravity);
+              _player1->setPosition(c.pos);_player1->setRotation(c.rotation);_player1->setLastGroundPos(c.lastGround);_player1->setPortalP(c.portal);
+              _player1->setPlayerSpeed(c.speed);_player1->m_dXVel=c.vx;_player1->setYVel(c.vy);_player1->setIsOnGround(c.grounded);
+              m_fCameraYCenter=c.camCenter;m_obCamPos=c.cam;_bottomGround->setPositionY(c.groundY);_ceiling->setPositionY(c.ceilingY);
+              for(size_t i=0;i<_pObjects.size()&&i<c.activated.size();++i){auto o=_pObjects[i];if(o){o->_hasBeenActivatedP1=(c.activated[i]&1)!=0;o->_hasBeenActivatedP2=(c.activated[i]&2)!=0;}}
+              cameraFollow->setPosition(c.cam);Camera::getDefaultCamera()->setPosition(c.cam+Director::getInstance()->getWinSize()/2);
+              if(m_pHudLayer)m_pHudLayer->setPosition(c.cam);
+              updateVisibility();legacyCheckAge=0;
+          }
+          '''
+          p.write_text(s)
+          p=Path('Source/UILayer.cpp')
+          s=p.read_text()
+          # Practice replaces the incorrect restart button in normal gameplay; editor test keeps restart.
+          a=s.index('addButton("GJ_replayBtn_001.png",size.width/2-90')
+          b=s.index('});',a)+3
+          s=s[:a]+'''addButton(pl->_testMode?"GJ_replayBtn_001.png":pl->legacyPractice?"GJ_normalBtn_001.png":"GJ_practiceBtn_001.png",size.width/2-size.height*.285f,[this](ax::Node*) {
+                  auto game=PlayLayer::getInstance();dismissPause();if(game){if(game->_testMode)game->resetLevel();else game->legacyTogglePractice();}
+              });'''+s[b:]
+          s=s.replace('size.width/2+90,[this]','size.width/2+size.height*.285f,[this]',1)
+          s=s.replace('item->setPosition(x,size.height*.36f);','item->setPosition(x,size.height*.36f);item->ax::Node::setScale(size.height*(x==size.width/2?.235f:.18f)/std::max(1.f,item->getContentSize().height));',1)
+          s=s.replace('float pct=level?(i?level->_practicePercent:level->_normalPercent):0;','float pct=level?(i?level->_practicePercent:level->_normalPercent):0;if(level){auto key=std::string(i?"legacyPractice":"legacyNormal")+std::to_string(level->_levelID);pct=std::max(pct,float(ax::UserDefault::getInstance()->getIntegerForKey(key.c_str(),0)));}',1)
+          s+='''
+          void UILayer::legacyPracticeControls(bool enabled){
+              if(legacyPracticeMenu){legacyPracticeMenu->removeFromParent();legacyPracticeMenu=nullptr;}
+              if(!enabled)return;
+              auto sz=ax::Director::getInstance()->getWinSize();
+              auto m=ax::Menu::create();m->setPosition(ax::Vec2::ZERO);addChild(m,20);legacyPracticeMenu=m;
+              const char* frames[]={"GJ_checkpointBtn_001.png","GJ_removeCheckBtn_001.png"};
+              for(int i=0;i<2;i++){auto item=MenuItemSpriteExtra::create(frames[i],[i](ax::Node*){auto game=PlayLayer::getInstance();if(game){if(i)game->legacyRemoveCheckpoint();else game->legacyAddCheckpoint(true);}});if(item){item->setPosition(sz.width/2+(i?1:-1)*sz.height*.105f,sz.height*.12f);item->ax::Node::setScale(sz.height*.15f/std::max(1.f,item->getContentSize().height));m->addChild(item);}}
+          }
+          '''
+          p.write_text(s)
+          p=Path('Source/LevelSelectLayer.cpp')
+          s=p.read_text()
+          s=replace_required(s,'level->_musicID = id - 1;','level->_musicID = id - 1;\n              if(id>=1&&id<=7){auto k="legacyPractice"+std::to_string(id);level->_practicePercent=ax::UserDefault::getInstance()->getIntegerForKey(k.c_str(),0);}')
+          p.write_text(s)
           for p in Path('Source').rglob('*.cpp'):
               if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
                   print('Remaining ImGui include:', p)
