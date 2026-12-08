@@ -2151,7 +2151,7 @@ jobs:
           i=s.index(needle,s.index('addLegacyBottom("GJ_moreGamesBtn_001.png"'))
           s=s[:i]+'''auto panel=legacyWindow(this,"RobTop Games",false);
                           auto sz=Director::getInstance()->getWinSize();
-                          auto list=ui::ListView::create();list->setContentSize(Size(sz.height*.94f,sz.height*.68f));list->setAnchorPoint(Vec2(.5f,0));list->setPosition(sz.width/2,sz.height*.15f);list->setScrollBarEnabled(false);panel->addChild(list,2);
+                          auto list=ui::ListView::create();list->setContentSize(Size(sz.height*.94f,sz.height*.68f));list->setAnchorPoint(Vec2(.5f,0));list->setPosition(Vec2(sz.width/2,sz.height*.15f));list->setScrollBarEnabled(false);panel->addChild(list,2);
                           const char* promos[]={"promo_boom-hd.png","promo_mu-hd.png","promo_mm-hd.png"};
                           for(auto file:promos){auto sp=Sprite::create(file);if(!sp)continue;auto row=ui::Layout::create();float w=sz.height*.94f,h=w*sp->getContentSize().height/std::max(1.f,sp->getContentSize().width);row->setContentSize(Size(w,h));auto m=Menu::create();m->setPosition(Vec2::ZERO);row->addChild(m);auto item=MenuItemSpriteExtra::create(sp,[](Node*){Application::getInstance()->openURL("https://www.robtopgames.com/");});if(item){item->setScale(w/std::max(1.f,sp->getContentSize().width));item->setPosition(w/2,h/2);m->addChild(item);}list->pushBackCustomItem(row);}'''+s[i+len(needle):]
           p.write_text(s)
@@ -2324,6 +2324,11 @@ jobs:
           s=s.replace('std::min(6,page)','std::min(7,page)',1).replace('std::min(6,int(_bsl->_currentPage))','std::min(7,int(_bsl->_currentPage))',1)
           s=s.replace('dlLabelMenu->setPosition({ winSize.width / 2, 35 });','dlLabelMenu->setPosition({winSize.width/2,winSize.height*.105f});',1)
           s=s.replace('infoMenu->addChild(infoBtn, 1);','infoMenu->addChild(infoBtn, 1);if(!FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png"))infoMenu->setVisible(false);',1)
+          p.write_text(s)
+          # Build 36 compile compatibility: explicitly include the UI classes used by the pause layer.
+          p=Path('Source/UILayer.cpp')
+          s=p.read_text()
+          s='#include "2d/Menu.h"\n#include "2d/Label.h"\n#include "2d/Sprite.h"\n#include <algorithm>\n'+s
           p.write_text(s)
           for p in Path('Source').rglob('*.cpp'):
               if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
