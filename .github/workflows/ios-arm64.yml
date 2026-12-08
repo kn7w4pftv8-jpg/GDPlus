@@ -1780,6 +1780,56 @@ jobs:
           s=replace_required(s,'if(swiping||std::abs(delta.x)>18) {','if(swiping||std::abs(delta.x)>18||(swipe&&delta.length()>6)) {')
           s=replace_required(s,'if(swiping||overlay)return;','if(swiping||overlay||swipe)return;')
           p.write_text(s)
+          # Build 29: replace placeholder presentation on legacy menus.
+          p=Path('Source/MenuLayer.cpp')
+          s=p.read_text()
+          s=replace_required(s,'auto back=MenuItemSpriteExtra::create("GJ_arrow_03_001.png",[](Node*) {\n                    Director::getInstance()->popScene();','auto back=MenuItemSpriteExtra::create("GJ_arrow_01_001.png",[](Node*) {\n                    Director::getInstance()->popScene();') if 'auto back=MenuItemSpriteExtra::create("GJ_arrow_03_001.png",[](Node*) {\n                    Director::getInstance()->popScene();' in s else s.replace('auto back=MenuItemSpriteExtra::create("GJ_arrow_03_001.png"','auto back=MenuItemSpriteExtra::create("GJ_arrow_01_001.png"',1)
+          start=s.index('auto music=MenuItemSpriteExtra::create("GJ_musicOnBtn_001.png"')
+          end=s.index('Director::getInstance()->pushScene(settings);',start)
+          s=s[:start]+'''            auto panel=ui::Scale9Sprite::create("GJ_square01-hd.png");
+                      if(panel){panel->setContentSize(Size(270,190));panel->setPosition(sz.width/2,sz.height*.48f);settings->addChild(panel,-1);}
+                      auto u=UserDefault::getInstance();
+                      auto musicText=Label::createWithBMFont("bigFont-hd.fnt","Music");
+                      auto soundText=Label::createWithBMFont("bigFont-hd.fnt","Sound Effects");
+                      if(musicText){musicText->setScale(.65f);musicText->setPosition(sz.width/2-32,sz.height*.58f);settings->addChild(musicText);}
+                      if(soundText){soundText->setScale(.65f);soundText->setPosition(sz.width/2-32,sz.height*.39f);settings->addChild(soundText);}
+                      auto music=MenuItemSpriteExtra::create("GJ_musicOnBtn_001.png",[u](Node* sender){
+                          bool off=!u->getBoolForKey("legacyMusicMuted",false);
+                          u->setBoolForKey("legacyMusicMuted",off);u->flush();
+                          sender->setColor(off?Color3B(130,130,130):Color3B::WHITE);
+                          if(off)AudioEngine::pauseAll();else AudioEngine::resumeAll();
+                      });
+                      if(music){music->setPosition(sz.width/2+82,sz.height*.58f);music->setColor(u->getBoolForKey("legacyMusicMuted",false)?Color3B(130,130,130):Color3B::WHITE);controls->addChild(music);}
+                      auto help=MenuItemSpriteExtra::create("GJ_helpBtn_001.png",[](Node*){AlertLayer::create("Help","Tap to jump. Hold to continue jumping.")->show();});
+                      if(help){help->setPosition(sz.width/2-75,sz.height*.23f);controls->addChild(help);}
+                      auto sound=Label::createWithBMFont("bigFont-hd.fnt","Not adjustable");
+                      if(sound){sound->setScale(.32f);sound->setPosition(sz.width/2+82,sz.height*.39f);settings->addChild(sound);}
+                      '''+s[end:]
+          s='#include "ui/UIScale9Sprite.h"\n'+s
+          s=replace_required(s,'auto d=Label::createWithSystemFont(desc[i],"Arial",12);','auto d=Label::createWithBMFont("bigFont-hd.fnt",desc[i]);')
+          s=replace_required(s,'d->setPosition(12,13);row->addChild(d);','d->setScale(std::min(.38f,(row->getContentSize().width-24)/std::max(1.f,d->getContentSize().width)));d->setPosition(12,13);row->addChild(d);')
+          s=replace_required(s,'auto status=Label::createWithSystemFont(done?"Complete":"Locked","Arial",11);','auto status=Label::createWithBMFont("bigFont-hd.fnt",done?"Complete":"Locked");')
+          s=replace_required(s,'status->setPosition(row->getContentSize().width-35,34);','status->setScale(.35f);status->setPosition(row->getContentSize().width-35,34);')
+          p.write_text(s)
+          p=Path('Source/GarageLayer.cpp')
+          s=p.read_text()
+          a=s.index('auto note = Label::createWithBMFont("goldFont-hd.fnt","my favourite YouTuber");')
+          b=s.index('\n        }\n    }\n    const int colors[]',a) if '\n        }\n    }\n    const int colors[]' in s[a:] else -1
+          # Remove only the non-original annotation, not the user's optional cube.
+          a=s.index('auto note = Label::createWithBMFont("goldFont-hd.fnt","my favourite YouTuber");')
+          b=s.index('addChild(arrow,4);',a)+len('addChild(arrow,4);')
+          b=s.index('}',b)+1
+          s=s[:a]+s[b:]
+          p.write_text(s)
+          p=Path('Source/CreatorLayer.cpp')
+          s=p.read_text()
+          s=replace_required(s,'field->setFontSize(17);field->setPlaceHolder("Level name or ID");','field->setFontName("Helvetica");field->setFontSize(14);field->setPlaceholderFontName("Helvetica");field->setPlaceholderFontSize(14);field->setPlaceHolder("Search levels");')
+          s=replace_required(s,'status=Label::createWithSystemFont("","Arial",13);','status=Label::createWithBMFont("bigFont-hd.fnt","Enter a level name or ID");status->setScale(.45f);')
+          s=replace_required(s,'button("Prev",32,sz.height/2,[this](Node*){if(page>0){page--;search();}});','auto prev=MenuItemSpriteExtra::create("GJ_arrow_03_001.png",[this](Node*){if(page>0){page--;search();}});if(prev){prev->setPosition(32,sz.height/2);menu->addChild(prev);}')
+          s=replace_required(s,'button("Next",sz.width-32,sz.height/2,[this](Node*){page++;search();});','auto next=MenuItemSpriteExtra::create("GJ_arrow_03_001.png",[this](Node*){page++;search();});if(next){next->setScaleX(-1);next->setPosition(sz.width-32,sz.height/2);menu->addChild(next);}')
+          s=replace_required(s,'auto sw=icon(palette,"edit_swipeBtn_001.png",sz.width-32,65,.8f','auto sw=icon(palette,"edit_swipeBtn_001.png",sz.width-32,65,1.f')
+          s=replace_required(s,'icon(palette,"edit_deselectBtn_001.png",sz.width-32,25,.8f','icon(palette,"edit_deselectBtn_001.png",sz.width-32,25,1.f')
+          p.write_text(s)
           for p in Path('Source').rglob('*.cpp'):
               if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
                   print('Remaining ImGui include:', p)
