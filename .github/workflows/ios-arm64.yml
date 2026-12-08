@@ -1584,6 +1584,152 @@ jobs:
                   });
           ''',1)
           p.write_text(s)
+          # Build 26: original 1.0 binary string/asset audit; remove invented direct editor play.
+          p = Path('Source/CreatorLayer.cpp')
+          s = p.read_text()
+          s = '#include "ui/UISlider.h"\n#include "base/UserDefault.h"\n' + s
+          def replace_required(text, old, new):
+              assert old in text, old
+              return text.replace(old,new,1)
+          # Original editor asset sequence from the 2013 executable, not modern ID sorting.
+          s = replace_required(s,'int mode=0, selectedID=1, selected=-1, page=0;', 'int mode=0, selectedID=1, selected=-1, page=0;\n    bool swipe=false;\n    int song=0;')
+          s = replace_required(s,'int cols=std::max(3,int((sz.width-112)/35)), count=cols*2;\n            int pages=std::max(1,int((ids.size()+count-1)/count));\n            page=std::max(0,std::min(page,pages-1));\n            for(int j=0;j<count;++j) {\n                int k=page*count+j;\n                if(k>=int(ids.size())) break;\n                int id=ids[k];', '''static const std::vector<std::vector<int>> pages={
+                          {1,2,3,4,5,6,7,8,39},
+                          {9,40,35,36,10,11,12,13,15,16},
+                          {17,18,19,20,21,41,22,24,23},
+                          {25,26,27,28,29,30,31,33,32}
+                      };
+                      page=(page+4)%4;
+                      int cols=5;
+                      int count=int(pages[page].size());
+                      float spacing=std::min(42.f,(sz.width-155.f)/5.f);
+                      float left=sz.width/2-2*spacing;
+                      for(int j=0;j<count;++j) {
+                          int id=pages[page][j];''')
+          s = replace_required(s,'item->setPosition(78+(j%cols)*35, j<cols?65:26);','item->setPosition(left+(j%cols)*spacing, j<cols?65:26);')
+          s = replace_required(s,'icon(palette,"GJ_arrow_03_001.png",sz.width-19,66,.65f,[this](Node*){page--;rebuildPalette();});\n            icon(palette,"GJ_arrow_01_001.png",sz.width-19,26,.65f,[this](Node*){page++;rebuildPalette();});','''auto prev=icon(palette,"GJ_arrow_03_001.png",sz.width/2-3.5f*spacing,46,.65f,[this](Node*){page--;rebuildPalette();});
+                      auto next=icon(palette,"GJ_arrow_03_001.png",sz.width/2+3.5f*spacing,46,.65f,[this](Node*){page++;rebuildPalette();});
+                      if(next)next->setScaleX(-next->getScaleX());
+                      auto pageLabel=Label::createWithBMFont("bigFont-hd.fnt",std::to_string(page+1)+"/4");
+                      if(pageLabel){pageLabel->setScale(.32f);pageLabel->setPosition(sz.width/2,9);palette->addChild(pageLabel);}
+                      auto sw=icon(palette,"edit_swipeBtn_001.png",sz.width-32,65,.8f,[this](Node*){swipe=!swipe;rebuildPalette();});
+                      if(sw && swipe)sw->setColor(Color3B(125,255,125));
+                      icon(palette,"edit_deselectBtn_001.png",sz.width-32,25,.8f,[this](Node*){selected=-1;redraw();});''')
+          # Use the original standalone toolbar texture, not a flat drawn substitute.
+          s = replace_required(s,'auto bar=LayerColor::create(Color4B(0,0,0,170),sz.width,94);\n        addChild(bar,3);', '''auto bar=Sprite::create("edit_barBG_001-hd.png");
+                  if(bar){bar->setAnchorPoint(Vec2::ZERO);bar->setPosition(Vec2::ZERO);
+                      bar->setScaleX(sz.width/std::max(1.f,bar->getContentSize().width));
+                      bar->setScaleY(94.f/std::max(1.f,bar->getContentSize().height));addChild(bar,3);}
+                  else addChild(LayerColor::create(Color4B(0,0,0,170),sz.width,94),3);''')
+          # The original binary references settings, not an inline Play button, on EditorUI.
+          s = replace_required(s,'icon(tools,"GJ_playBtn2_001.png",sz.width-80,sz.height-25,.7f,[this](Node*){play();});','''icon(tools,"GJ_optionsBtn02_001.png",sz.width-72,sz.height-25,.8f,[this](Node*){songSettings();});''')
+          s = replace_required(s,'''icon(tools,"edit_eSettingsBtn_001.png",sz.width-125,sz.height-25,.7f,[this](Node*) {
+                      Application::getInstance()->openURL("https://www.robtopgames.com/gjeditor");
+                  });''','')
+          s = replace_required(s,'''icon(tools,"edit_leftBtn2_001.png",sz.width/2-24,sz.height-25,.8f,[this](Node*){scrollX=std::max(0,scrollX-180);redraw();});
+                  icon(tools,"edit_rightBtn2_001.png",sz.width/2+24,sz.height-25,.8f,[this](Node*){scrollX+=180;redraw();});''','''auto slider=ui::Slider::create();
+                  if(slider) {
+                      slider->loadBarTexture("slidergroove_02-hd.png");
+                      slider->loadSlidBallTextures("sliderthumb-hd.png","sliderthumbsel-hd.png","sliderthumb-hd.png");
+                      slider->setPosition(Vec2(sz.width/2+20,sz.height-25));
+                      slider->setPercent(0);
+                      slider->setScale(.65f);
+                      slider->addEventListener([this](Ref* ref,ui::Slider::EventType){
+                          auto sl=static_cast<ui::Slider*>(ref);
+                          int far=2400;for(auto o:objects)far=std::max(far,o.x+300);
+                          scrollX=far*sl->getPercent()/100;redraw();
+                      });
+                      addChild(slider,6);
+                  }''')
+          # Explicit editor pause actions from original binary; Exit does not save.
+          s = replace_required(s,'''auto title=Label::createWithBMFont("goldFont-hd.fnt","Editor");
+                  if(title){title->setPosition(sz.width/2,sz.height*.8f);overlay->addChild(title);}
+                  auto m=Menu::create();m->setPosition(Vec2::ZERO);overlay->addChild(m,2);
+                  labelButton(m,"Resume",sz.width/2,sz.height*.61f,[this](Node*){closePause();});
+                  labelButton(m,"Save and Play",sz.width/2,sz.height*.43f,[this](Node*){closePause();play();});
+                  labelButton(m,"Save and Exit",sz.width/2,sz.height*.25f,[this](Node*){save();closePause();Director::getInstance()->popScene();});''','''auto panel=ui::Scale9Sprite::create("GJ_square01-hd.png");
+                  if(panel){panel->setContentSize(Size(270,260));panel->setPosition(sz/2);overlay->addChild(panel);}
+                  auto m=Menu::create();m->setPosition(Vec2::ZERO);overlay->addChild(m,2);
+                  labelButton(m,"Resume",sz.width/2,sz.height*.76f,[this](Node*){closePause();});
+                  labelButton(m,"Save and Play",sz.width/2,sz.height*.59f,[this](Node*){closePause();play();});
+                  labelButton(m,"Save and Exit",sz.width/2,sz.height*.42f,[this](Node*){save();closePause();Director::getInstance()->popScene();});
+                  labelButton(m,"Exit",sz.width/2,sz.height*.25f,[this](Node*){
+                      AlertLayer::create("Exit","Exit without saving? All changes will be lost!","Cancel","Exit",nullptr,[this](Node*){closePause();Director::getInstance()->popScene();})->show();
+                  });
+                  icon(m,"GJ_helpBtn_001.png",sz.width/2+110,sz.height*.18f,.65f,[](Node*){Application::getInstance()->openURL("https://www.robtopgames.com/gjeditor");});''')
+          s = replace_required(s,'    void play() {','''    void songSettings() {
+                  if(overlay)return;
+                  overlay=LayerColor::create(Color4B(0,0,0,185),sz.width,sz.height);addChild(overlay,100);
+                  auto listener=EventListenerTouchOneByOne::create();listener->setSwallowTouches(true);
+                  listener->onTouchBegan=[](Touch*,Event*){return true;};
+                  getEventDispatcher()->addEventListenerWithSceneGraphPriority(listener,overlay);
+                  auto panel=ui::Scale9Sprite::create("GJ_square01-hd.png");
+                  if(panel){panel->setContentSize(Size(300,220));panel->setPosition(sz/2);overlay->addChild(panel);}
+                  auto title=Label::createWithBMFont("goldFont-hd.fnt","Select Song:");
+                  if(title){title->setPosition(sz.width/2,sz.height*.75f);overlay->addChild(title);}
+                  auto name=Label::createWithBMFont("bigFont-hd.fnt",LevelTools::getAudioTitle(song));
+                  if(name){name->setScale(.7f);name->setPosition(sz.width/2,sz.height*.55f);overlay->addChild(name,2);}
+                  auto m=Menu::create();m->setPosition(Vec2::ZERO);overlay->addChild(m,3);
+                  icon(m,"GJ_arrow_03_001.png",sz.width/2-120,sz.height*.55f,.65f,[this,name](Node*){song=(song+6)%7;if(name)name->setString(LevelTools::getAudioTitle(song));});
+                  auto next=icon(m,"GJ_arrow_03_001.png",sz.width/2+120,sz.height*.55f,.65f,[this,name](Node*){song=(song+1)%7;if(name)name->setString(LevelTools::getAudioTitle(song));});
+                  if(next)next->setScaleX(-next->getScaleX());
+                  labelButton(m,"OK",sz.width/2,sz.height*.31f,[this](Node*){closePause();});
+              }
+              void play() {''')
+          s = '#include "LevelTools.h"\n' + s
+          s = replace_required(s,'std::string data="kS1,40,kS2,62,kS3,255,kS4,0,kS5,19,kS6,200,kA1,0;";','std::string data="kS1,40,kS2,62,kS3,255,kS4,0,kS5,19,kS6,200,kA1,"+std::to_string(song)+";";')
+          s = replace_required(s,'level->_musicID=0;\n        level->_levelString=data;','level->_musicID=song;\n        level->_levelString=data;')
+          s = replace_required(s,'std::ostringstream out;\n        for(auto o:objects)','ax::UserDefault::getInstance()->setIntegerForKey("legacyEditorSong",song);\n        ax::UserDefault::getInstance()->flush();\n        std::ostringstream out;\n        for(auto o:objects)')
+          s = replace_required(s,'load();redraw();rebuildPalette();','song=std::max(0,std::min(6,ax::UserDefault::getInstance()->getIntegerForKey("legacyEditorSong",0)));\n        load();redraw();rebuildPalette();')
+          # Search parameters are recovered verbatim (field names/order) from original executable.
+          s = replace_required(s,'"gameVersion=1&binaryVersion=1&type="+std::to_string(type)+"&page="+std::to_string(page)+"&str="+encode(query)+"&secret=Wmfd2893gb7"', '"secret=Wmfd2893gb7&type="+std::to_string(type)+"&str="+encode(query)+"&diff=-&len=-&page="+std::to_string(page)')
+          # Use the actual original green back-arrow everywhere in the legacy editor/creator.
+          s=s.replace('"GJ_arrow_03_001.png",[](Node*) {\n            Director::getInstance()->popScene();','"GJ_arrow_01_001.png",[](Node*) {\n            Director::getInstance()->popScene();')
+          p.write_text(s)
+          p = Path('Source/GarageLayer.cpp')
+          s = p.read_text()
+          s=s.replace('auto back = MenuItemSpriteExtra::create("GJ_arrow_03_001.png",','auto back = MenuItemSpriteExtra::create("GJ_arrow_01_001.png",',1)
+          p.write_text(s)
+          p=Path('Source/PlayLayer.cpp')
+          s=p.read_text()
+          # Save real normal-mode records when dying and exiting, not just full completions.
+          needle='void PlayLayer::destroyPlayer(PlayerObject* player)\n{'
+          s=replace_required(s,needle,needle+'''
+              if (!_testMode && getLevel() && getLevel()->_levelID>=1 && getLevel()->_levelID<=7 && m_pBar) {
+                  auto key="legacyNormal"+std::to_string(getLevel()->_levelID);
+                  auto u=ax::UserDefault::getInstance();
+                  int pct=std::max(0,std::min(100,int(m_pBar->getPercentage())));
+                  if(pct>u->getIntegerForKey(key.c_str(),0)){u->setIntegerForKey(key.c_str(),pct);u->flush();}
+              }
+          ''')
+          s=replace_required(s,'void PlayLayer::exit()\n{','''void PlayLayer::exit()
+          {
+              if (!_testMode && getLevel() && getLevel()->_levelID>=1 && getLevel()->_levelID<=7 && m_pBar) {
+                  auto key="legacyNormal"+std::to_string(getLevel()->_levelID);
+                  auto u=ax::UserDefault::getInstance();
+                  int pct=std::max(0,std::min(100,int(m_pBar->getPercentage())));
+                  if(pct>u->getIntegerForKey(key.c_str(),0)){u->setIntegerForKey(key.c_str(),pct);u->flush();}
+              }
+          ''')
+          # Modern progress display wasn't in this 2013 HUD. Keep the internal calculation only.
+          s=replace_required(s,'m_pPercentage->setString(StringUtils::format("%.02f%%", val > 100 ? 100 : val < 0 ? 0 : val));','''m_pPercentage->setString(StringUtils::format("%.02f%%", val > 100 ? 100 : val < 0 ? 0 : val));
+              if (!ax::FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png")) {
+                  m_pPercentage->setVisible(false);
+                  m_pBar->setVisible(false);
+              }''')
+          p.write_text(s)
+          p=Path('Source/LevelSelectLayer.cpp')
+          s=p.read_text()
+          s=replace_required(s,'if(ax::UserDefault::getInstance()->getBoolForKey(key.c_str(),false)) level->_normalPercent=100;','''if(ax::UserDefault::getInstance()->getBoolForKey(key.c_str(),false)) level->_normalPercent=100;
+                        else {
+                            auto progress="legacyNormal"+std::to_string(id);
+                            level->_normalPercent=ax::UserDefault::getInstance()->getIntegerForKey(progress.c_str(),0);
+                        }''')
+          p.write_text(s)
+          p=Path('Source/LevelPage.cpp')
+          s=p.read_text()
+          s=s.replace('fmt::format("{:.3}", level->_practicePercent)','fmt::format("{}%", int(level->_practicePercent))',1)
+          p.write_text(s)
           for p in Path('Source').rglob('*.cpp'):
               if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
                   print('Remaining ImGui include:', p)
