@@ -2379,7 +2379,7 @@ jobs:
           # Practice state is per PlayLayer, not global; regular completion is never awarded for practice.
           p=Path('Source/PlayLayer.h')
           s=p.read_text()
-          s=replace_required(s,'bool _testMode;','''bool _testMode;
+          s=replace_required(s,'bool _testMode = false;','''bool _testMode = false;
               bool legacyPractice=false;
               struct LegacyCheckpoint {
                   ax::Vec2 pos,cam,lastGround,portal;
@@ -2502,6 +2502,61 @@ jobs:
           p=Path('Source/LevelSelectLayer.cpp')
           s=p.read_text()
           s=replace_required(s,'level->_musicID = id - 1;','level->_musicID = id - 1;\n              if(id>=1&&id<=7){auto k="legacyPractice"+std::to_string(id);level->_practicePercent=ax::UserDefault::getInstance()->getIntegerForKey(k.c_str(),0);}')
+          p.write_text(s)
+          # Build 38: preserve authentic hanging-window geometry, refine editor and retain practice mode.
+          p=Path('Source/MenuLayer.cpp')
+          s=p.read_text()
+          s=replace_required(s,'legacyArt(layer,"GJ_table_top_001.png",sz.width/2,h*.875f,w,h*.12f,6);','legacyArt(layer,"GJ_table_top_001.png",sz.width/2,h*.875f,w,0,6);')
+          s=replace_required(s,'legacyArt(layer,"GJ_table_bottom_001.png",sz.width/2,h*.105f,w,h*.12f,6);','legacyArt(layer,"GJ_table_bottom_001.png",sz.width/2,h*.105f,w*778.f/788.f,0,6);')
+          s=replace_required(s,'w*.045f,h*.72f,5','w*60.f/788.f,h*.72f,5')
+          s=s.replace('w*.045f,h*.72f,5','w*60.f/788.f,h*.72f,5')
+          s=replace_required(s,'w*.037f,h*.11f,4','w*38.f/788.f,0,4')
+          s=s.replace('w*.037f,h*.11f,4','w*38.f/788.f,0,4')
+          # Align the content to the inside of the original rails, not to their outside edges.
+          s=s.replace('w*.91f,h*.69f','w*.89f,h*.69f').replace('sz.width/2-w*.455f','sz.width/2-w*.445f')
+          s=s.replace('sz.height*.25f)','sz.height*.25f)',1)
+          old='auto d=Label::createWithBMFont("chatFont-hd.fnt",desc[i]);'
+          s=replace_required(s,old,'''std::string description=desc[i];
+                              if(i<14){auto at=description.find(" in ");if(at!=std::string::npos)description.replace(at,4,"\\n in ");}
+                              auto d=Label::createWithBMFont("chatFont-hd.fnt",description);''')
+          s=replace_required(s,'d->setPosition(sz.height*.20f,sz.height*.09f);','d->setPosition(sz.height*.20f,sz.height*.085f);')
+          s=s.replace('d->setScale(.75f);d->setScale(std::min(.75f,','d->setScale(.85f);d->setScale(std::min(.85f,')
+          p.write_text(s)
+          p=Path('Source/CreatorLayer.cpp')
+          s=p.read_text()
+          # The earlier five-column spacing and offset survived the six-column change.
+          s=replace_required(s,'float spacing=std::min(43.f,(sz.width-185.f)/5.f);','float spacing=std::min(sz.height*.125f,(sz.width-190.f)/7.f);')
+          s=replace_required(s,'float left=sz.width/2+15-2*spacing;','float left=sz.width/2-2.5f*spacing;')
+          s=replace_required(s,'int cols=6;','int cols=6;')
+          s=re.sub(r'\{1,2,3,4,5,6,7,8,39\},\s*\{9,40,35,36,10,11,12,13,15,16\},','{1,2,3,4,5,6,7,8,39,9,40,35},\n            {36,10,11,12,13,15,16},',s,count=1)
+          # Grid reference: 30-unit cells with stronger vertical timing guides and a visible start line.
+          needle='world->addChild(grid);'
+          s=replace_required(s,needle,'''for(float x=-(scrollX%150)*zoom;x<sz.width;x+=150*zoom){
+                      grid->drawLine(Vec2(x,bottom),Vec2(x,sz.height),Color4F(.8f,.65f,.22f,.5f));
+                  }
+                  if(scrollX<sz.width/zoom){float start=45.f*zoom-scrollX*zoom;if(start>=0)grid->drawLine(Vec2(start,bottom),Vec2(start,sz.height),Color4F(.8f,.8f,1,.65f));}
+                  world->addChild(grid);''')
+          # Center the viewport when zooming instead of jumping to a different world location.
+          s=replace_required(s,'zoom=std::min(1.5f,zoom+.15f);redraw();','float old=zoom;zoom=std::min(1.5f,zoom+.15f);scrollX=std::max(0,int(scrollX+sz.width*.5f/old-sz.width*.5f/zoom));redraw();')
+          s=replace_required(s,'zoom=std::max(.45f,zoom-.15f);redraw();','float old=zoom;zoom=std::max(.45f,zoom-.15f);scrollX=std::max(0,int(scrollX+sz.width*.5f/old-sz.width*.5f/zoom));redraw();')
+          # Delete mode has a distinct tool panel, including an undoable clear-all confirmation.
+          needle='} else {'
+          a=s.index(needle,s.index('void rebuildPalette()'))
+          s=s[:a]+''' } else if(mode==2) {
+                      labelButton(palette,"Delete Selected",sz.width/2-65,64,[this](Node*){if(selected>=0&&selected<int(objects.size())){remember();objects.erase(objects.begin()+selected);selected=-1;redraw();}});
+                      labelButton(palette,"Delete All",sz.width/2+65,64,[this](Node*){
+                          AlertLayer::create("Delete All","Delete all objects in this level?","Cancel","Delete",[this](Node*){},[this](Node*){remember();objects.clear();selected=-1;redraw();})->show();
+                      });
+                  '''+s[a:]
+          # Picker touch handling: the wheel must receive touches before the underlying settings controls.
+          s=s.replace('if((t->getLocation()-center).length()>radius*1.08f)return false;update(t->getLocation());return true;','if((t->getLocation()-center).length()<=radius*1.08f)update(t->getLocation());return true;')
+          s=s.replace('getEventDispatcher()->addEventListenerWithSceneGraphPriority(block,panel?static_cast<Node*>(panel):static_cast<Node*>(pane));','')
+          p.write_text(s)
+          p=Path('Source/PlayLayer.cpp')
+          s=p.read_text()
+          s='#include <algorithm>\n'+s
+          # Restore camera using the same update pathway as ordinary play and keep the background aligned.
+          s=s.replace('cameraFollow->setPosition(c.cam);Camera::getDefaultCamera()->setPosition(c.cam+Director::getInstance()->getWinSize()/2);','cameraFollow->setPosition(c.cam);m_pBG->setPositionX(c.cam.x+Director::getInstance()->getWinSize().width/2);')
           p.write_text(s)
           for p in Path('Source').rglob('*.cpp'):
               if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
