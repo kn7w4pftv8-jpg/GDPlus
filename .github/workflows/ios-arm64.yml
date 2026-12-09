@@ -2558,6 +2558,98 @@ jobs:
           # Restore camera using the same update pathway as ordinary play and keep the background aligned.
           s=s.replace('cameraFollow->setPosition(c.cam);Camera::getDefaultCamera()->setPosition(c.cam+Director::getInstance()->getWinSize()/2);','cameraFollow->setPosition(c.cam);m_pBG->setPositionX(c.cam.x+Director::getInstance()->getWinSize().width/2);')
           p.write_text(s)
+          # Build 39: independent retry button and consistent checkpoint restoration.
+          p=Path('Source/PlayLayer.h')
+          s=p.read_text()
+          s=replace_required(s,'ax::Vec2 pos,cam,lastGround,portal;','''ax::Vec2 pos,cam,lastGround,portal,bgPosition;
+                  ax::Rect bottomTexture,ceilingTexture;
+                  decltype(_colorChannels) colors;
+                  std::vector<unsigned char> triggered;
+                  bool moveCamX=false,moveCamY=false;''')
+          s=replace_required(s,'void legacyTogglePractice();','void legacyTogglePractice();\n    void legacyRestartFromBeginning();')
+          p.write_text(s)
+          p=Path('Source/PlayLayer.cpp')
+          s=p.read_text()
+          s=replace_required(s,'c.activated.reserve(_pObjects.size());','''c.bgPosition=m_pBG->getPosition();
+              c.bottomTexture=_bottomGround->_sprite->getTextureRect();
+              c.ceilingTexture=_ceiling->_sprite->getTextureRect();
+              c.colors=_colorChannels;
+              c.moveCamX=m_bMoveCameraX;c.moveCamY=m_bMoveCameraY;
+              c.triggered.reserve(_pObjects.size());
+              for(auto o:_pObjects)c.triggered.push_back(o&&o->_isTrigger&&static_cast<EffectGameObject*>(o)->_wasTriggerActivated);
+              c.activated.reserve(_pObjects.size());''')
+          s=replace_required(s,'if(!manual&&!legacyChecks.empty()&&pos.x-legacyChecks.back().pos.x<120)return;','''if(!legacyChecks.empty()){
+                  auto last=legacyChecks.back().pos;
+                  if((pos-last).length()<25.f)return;
+                  if(!manual&&pos.x-last.x<150.f)return;
+              }''')
+          s=replace_required(s,'cameraFollow->setPosition(c.cam);m_pBG->setPositionX(c.cam.x+Director::getInstance()->getWinSize().width/2);','''// Restore the camera AND the repeated background tile using the captured state.
+              cameraFollow->setPosition(c.cam);
+              Camera::getDefaultCamera()->setPosition(c.cam+Director::getInstance()->getWinSize()/2);
+              m_pBG->setPosition(c.bgPosition);
+              if(!ax::FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png")){
+                  float tile=512.f*m_pBG->getScale();
+                  m_pBG->setPosition(c.cam.x-std::fmod(std::max(0.f,c.cam.x)*.2f,tile),c.cam.y);
+              }
+              _colorChannels=c.colors;
+              if(_colorChannels.contains(1000))m_pBG->setColor(_colorChannels.at(1000)._color);
+              _bottomGround->_sprite->setTextureRect(c.bottomTexture);
+              _ceiling->_sprite->setTextureRect(c.ceilingTexture);
+              if(_colorChannels.contains(1001)){
+                  _bottomGround->_sprite->setColor(_colorChannels.at(1001)._color);
+                  _ceiling->_sprite->setColor(_colorChannels.at(1001)._color);
+              }
+              _ceiling->setVisible(_player1->_currentGamemode!=PlayerGamemodeCube);
+              // Reset cancelled camera tweens rather than leaving their movement flags stuck.
+              m_bMoveCameraX=false;m_bMoveCameraY=false;
+              for(size_t i=0;i<_pObjects.size()&&i<c.triggered.size();++i){
+                  auto o=_pObjects[i];if(o&&o->_isTrigger)static_cast<EffectGameObject*>(o)->_wasTriggerActivated=c.triggered[i]!=0;
+              }
+              if(m_pBar)m_pBar->setPercentage(std::clamp(c.pos.x/std::max(1.f,m_lastObjXPos)*100.f,0.f,100.f));''')
+          # Always cancel a pending death timer before an explicit retry or practice switch.
+          s+='''
+          void PlayLayer::legacyRestartFromBeginning(){
+              if(m_pBar)legacySaveProgress(int(m_pBar->getPercentage()));
+              unschedule("playlayer_restart");
+              unschedule("playlayer_levelstartdelay");
+              for(auto& c:legacyChecks)if(c.marker)c.marker->removeFromParent();
+              legacyChecks.clear();legacyCheckAge=0;
+              if(legacyPractice){
+                  AudioEngine::stopAll();
+                  if(!ax::UserDefault::getInstance()->getBoolForKey("legacyMusicMuted",false))
+                      AudioEngine::play2d("StayInsideMe.mp3",true,.1f);
+              }
+              resetLevel();
+              if(m_pHudLayer)m_pHudLayer->legacyPracticeControls(legacyPractice);
+          }
+          '''
+          s=re.sub(r'(unschedule\("playlayer_restart"\);)(\s+)(resetLevel\(\);)',r'\1\2unschedule("playlayer_levelstartdelay");\2\3',s,count=1)
+          # Hide the modern progress display before the first rendered frame.
+          s=replace_required(s,'this->addChild(m_pHudLayer, 1000);','''if(!ax::FileUtils::getInstance()->isFileExist("GJ_GameSheet03-uhd.png")){m_pBar->setVisible(false);m_pPercentage->setVisible(false);}
+              this->addChild(m_pHudLayer, 1000);''')
+          p.write_text(s)
+          p=Path('Source/UILayer.cpp')
+          s=p.read_text()
+          a=s.index('addButton(pl->_testMode ? "GJ_editBtn_001.png" : "GJ_menuBtn_001.png",')
+          b=s.index('auto u=ax::UserDefault::getInstance();',a)
+          # Four independent actions; retry must stay at the far right.
+          s=s[:a]+'''float h=size.height,cx=size.width/2;
+              addButton(pl->_testMode?"GJ_editBtn_001.png":"GJ_menuBtn_001.png",cx+h*.14f,[this](ax::Node*) {
+                  auto game=PlayLayer::getInstance();dismissPause();if(game)game->exit();
+              });
+              addButton("GJ_playBtn2_001.png",cx-h*.14f,[this](ax::Node*){dismissPause();});
+              if(!pl->_testMode)addButton(pl->legacyPractice?"GJ_normalBtn_001.png":"GJ_practiceBtn_001.png",cx-h*.42f,[this](ax::Node*){
+                  auto game=PlayLayer::getInstance();dismissPause();if(game)game->legacyTogglePractice();
+              });
+              addButton("GJ_replayBtn_001.png",cx+h*.42f,[this](ax::Node*){
+                  auto game=PlayLayer::getInstance();dismissPause();if(game)game->legacyRestartFromBeginning();
+              });
+              '''+s[b:]
+          s=replace_required(s,'x==size.width/2?.235f:.18f','std::abs(x-(size.width/2-size.height*.14f))<1.f?.235f:.18f')
+          s=s.replace('size.height*.115f/std::max(1.f,item->getContentSize().height)','size.height*.115f/std::max(1.f,item->getContentSize().height)')
+          s=s.replace('sz.height*.105f,sz.height*.12f','sz.height*.118f,sz.height*.12f')
+          s=s.replace('sz.height*.15f/std::max(1.f,item->getContentSize().height)','sz.height*.17f/std::max(1.f,item->getContentSize().height)')
+          p.write_text(s)
           for p in Path('Source').rglob('*.cpp'):
               if re.search(r'(?m)^#include\s*[<"]ImGui/', p.read_text(errors='replace')):
                   print('Remaining ImGui include:', p)
